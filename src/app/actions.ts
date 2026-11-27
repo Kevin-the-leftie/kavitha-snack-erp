@@ -7,6 +7,7 @@ import { executeProductionRun } from "@/services/production";
 import {
     dispatchInvoice,
     generateGstInvoice,
+    issueCreditNoteAndReturn,
     recordPayment,
     reviewSalesOrder,
     submitSalesOrder,
@@ -163,6 +164,23 @@ export async function recordPaymentAction(formData: FormData) {
         paymentMode,
         referenceNote: referenceNote || undefined,
         recordedBy: userId,
+    });
+
+    revalidatePath("/");
+}
+
+export async function issueCreditNoteAction(formData: FormData) {
+    const userId = BigInt(String(formData.get("userId")));
+    const originalInvoiceId = BigInt(String(formData.get("originalInvoiceId")));
+    const returnQtyPackets = Number(formData.get("returnQtyPackets"));
+    const reason = String(formData.get("reason") || "");
+
+    await issueCreditNoteAndReturn({
+        originalInvoiceId,
+        returnDate: new Date(),
+        returnQtyPackets,
+        reason: reason || undefined,
+        createdBy: userId,
     });
 
     revalidatePath("/");

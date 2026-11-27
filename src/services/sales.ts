@@ -480,3 +480,146 @@ export async function recordPayment(params: {
         return payment;
     });
 }
+/**
+ * 6. Sales Return & GST Credit Note (Reverses Tax Liability & Restores Ledger Stock)
+ */
+export async function issueCreditNoteAndReturn(params: {
+    originalInvoiceId: bigint;
+    returnDate: Date;
+    returnQtyPackets: number;
+    reason?: string;
+    createdBy: bigint;
+}) {
+    if (params.returnQtyPackets <= 0) {
+        throw new Error("Return quantity must be greater than zero.");
+    }
+
+    return prisma.$transaction(async (tx) => {
+        const original = await tx.invoice.findUniqueOrThrow({
+            where: { id: params.originalInvoiceId },
+            include: {
+                lines: { include: { finishedItem: true } },
+                dispatches: true,
+                creditNotes: {
+                    where: { status: "POSTED" },
+                    include: { lines: true },
+                },
+            },
+        });
+
+        if (original.documentType !== "TAX_INVOICE" || original.status !== "POSTED") {
+            throw new Error("Credit notes can only be issued against a posted Tax Invoice.");
+        }
+        if (original.dispatches.length === 0) {
+            throw new Error("Cannot record a sales return before the invoice is dispatched.");
+        }
+
+        const primaryLine = original.lines[0];
+        if (!primaryLine) {
+            throw new Error("Original invoice has no line items.");
+        }
+
+        const alreadyReturnedPackets = original.creditNotes.reduce(
+            (sum, cn) => sum + cn.lines.reduce((lSum, l) => lSum + l.qtyPackets, 0),
+            0
+        );
+        const maxReturnable = primaryLine.qtyPackets - alreadyReturnedPackets;
+
+        if (params.returnQtyPackets > maxReturnable) {
+            throw new Error(
+                `Return quantity (${params.returnQtyPackets}) exceeds remaining returnable packets (${maxReturnable}).`
+            );
+        }
+
+        const calc = computeGstLine({
+            qtyPackets: params.returnQtyPackets,
+            unitPricePaise: primaryLine.unitPricePaise,
+            gstRateBps: primaryLine.gstRateBps,
+            factoryStateCode: original.factoryStateCode,
+            placeOfSupplyStateCode: original.placeOfSupplyStateCode,
+        });
+
+        const financialYear = getIndianFinancialYear(params.returnDate);
+        const cnCount = await tx.invoice.count({
+            where: { financialYear, documentType: "CREDIT_NOTE" },
+        });
+        const creditNoteNumber = `CN/${financialYear}/${String(cnCount + 1).padStart(4, "0")}`;
+
+        const creditNote = await tx.invoice.create({
+            data: {
+                invoiceNumber: creditNoteNumber,
+                financialYear,
+                documentType: "CREDIT_NOTE",
+                linkedInvoiceId: original.id,
+                salesOrderId: original.salesOrderId,
+                customerId: original.customerId,
+                invoiceDate: params.returnDate,
+                factoryStateCode: original.factoryStateCode,
+                placeOfSupplyStateCode: original.placeOfSupplyStateCode,
+                isInterstate: original.isInterstate,
+                taxableValuePaise: calc.taxableValuePaise,
+                cgstPaise: calc.cgstPaise,
+                sgstPaise: calc.sgstPaise,
+                igstPaise: calc.igstPaise,
+                grandTotalPaise: calc.lineTotalPaise,
+                status: "POSTED",
+                createdBy: params.createdBy,
+                lines: {
+                    create: [
+                        {
+                            finishedItemId: primaryLine.finishedItemId,
+                            hsnCode: primaryLine.hsnCode,
+                            qtyPackets: params.returnQtyPackets,
+                            unitPricePaise: primaryLine.unitPricePaise,
+                            taxableValuePaise: calc.taxableValuePaise,
+                            gstRateBps: primaryLine.gstRateBps,
+                            cgstPaise: calc.cgstPaise,
+                            sgstPaise: calc.sgstPaise,
+                            igstPaise: calc.igstPaise,
+                            lineTotalPaise: calc.lineTotalPaise,
+                        },
+                    ],
+                },
+            },
+        });
+
+        // Restore returned finished goods back into stock_ledger
+        const unitCostPaise = new Decimal(
+            primaryLine.finishedItem.weightedAvgCostPaise.toString()
+        );
+        const returnValDec = new Decimal(params.returnQtyPackets)
+            .mul(unitCostPaise)
+            .toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
+
+        await tx.stockLedger.create({
+            data: {
+                itemId: primaryLine.finishedItemId,
+                movementType: "SALES_RETURN",
+                qtyDeltaBase: new Prisma.Decimal(params.returnQtyPackets),
+                unitCostPaise: new Prisma.Decimal(unitCostPaise.toFixed(4)),
+                totalValuePaise: BigInt(returnValDec.toFixed(0)),
+                sourceType: "CREDIT_NOTE",
+                sourceId: creditNote.id,
+                createdBy: params.createdBy,
+            },
+        });
+
+        await tx.auditLog.create({
+            data: {
+                entityTable: "invoices",
+                entityId: creditNote.id,
+                action: "CREDIT_NOTE",
+                newData: {
+                    creditNoteNumber,
+                    linkedInvoice: original.invoiceNumber,
+                    returnQtyPackets: params.returnQtyPackets,
+                    grandTotalPaise: calc.lineTotalPaise.toString(),
+                    reason: params.reason ?? "Customer return",
+                },
+                changedBy: params.createdBy,
+            },
+        });
+
+        return creditNote;
+    });
+}

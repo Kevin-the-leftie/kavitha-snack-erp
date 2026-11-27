@@ -8,7 +8,18 @@ import {
 } from "@/services/reports";
 import { ErpWorkspace } from "@/components/ErpWorkspace";
 
+async function wakeDatabase() {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+  } catch {
+    await new Promise((r) => setTimeout(r, 1200));
+    await prisma.$queryRaw`SELECT 1`;
+  }
+}
+
 async function ErpDashboardLoader() {
+  await wakeDatabase();
+
   const [users, suppliers, customers, murukkuSku, orders, ledgerEntries, execSummary, receivables] =
     await Promise.all([
       prisma.user.findMany({ orderBy: { id: "asc" } }),
@@ -116,10 +127,12 @@ async function ErpDashboardLoader() {
   const serializedInvoices = execSummary.invoices.map((inv) => ({
     id: inv.id.toString(),
     invoiceNumber: inv.invoiceNumber,
+    documentType: inv.documentType,
     customerName: inv.customer.name,
     customerId: inv.customerId.toString(),
     stateCode: inv.placeOfSupplyStateCode,
     isInterstate: inv.isInterstate,
+    totalPackets: inv.lines.reduce((sum, l) => sum + l.qtyPackets, 0),
     taxableFormatted: formatPaise(inv.taxableValuePaise),
     cgstFormatted: formatPaise(inv.cgstPaise),
     sgstFormatted: formatPaise(inv.sgstPaise),

@@ -6,6 +6,7 @@ import {
     dispatchInvoiceAction,
     executeProductionAction,
     generateInvoiceAction,
+    issueCreditNoteAction,
     recordPaymentAction,
     reviewOrderAction,
     submitOrderAction,
@@ -57,10 +58,12 @@ export interface SerializedOrder {
 export interface SerializedInvoice {
     id: string;
     invoiceNumber: string;
+    documentType: "TAX_INVOICE" | "CREDIT_NOTE";
     customerName: string;
     customerId: string;
     stateCode: string;
     isInterstate: boolean;
+    totalPackets: number;
     taxableFormatted: string;
     cgstFormatted: string;
     sgstFormatted: string;
@@ -150,6 +153,22 @@ interface Props {
     };
 }
 
+function downloadCsv(filename: string, headers: string[], rows: string[][]) {
+    const escapeCell = (val: string) => `"${String(val).replace(/"/g, '""')}"`;
+    const csv = [
+        headers.map(escapeCell).join(","),
+        ...rows.map((r) => r.map(escapeCell).join(",")),
+    ].join("\n");
+
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+}
+
 export function ErpWorkspace(props: Props) {
     const [selectedUserId, setSelectedUserId] = useState<string>(
         props.users.find((u) => u.role === "ADMIN")?.id ?? props.users[0]?.id ?? ""
@@ -161,7 +180,6 @@ export function ErpWorkspace(props: Props) {
     const activeUser =
         props.users.find((u) => u.id === selectedUserId) ?? props.users[0];
     const role = activeUser?.role ?? "ADMIN";
-
     const isReadOnly = role === "AUDITOR";
 
     function runAction(fn: (fd: FormData) => Promise<void>, label: string) {
@@ -179,6 +197,43 @@ export function ErpWorkspace(props: Props) {
         };
     }
 
+    function handleExportGstr1() {
+        downloadCsv(
+            `GSTR1_Register_${new Date().toISOString().slice(0, 10)}.csv`,
+            ["Document Number", "Type", "Customer", "Place of Supply", "Supply Type", "Taxable Value", "CGST", "SGST", "IGST", "Grand Total"],
+            props.invoices.map((inv) => [
+                inv.invoiceNumber,
+                inv.documentType,
+                inv.customerName,
+                inv.stateCode,
+                inv.isInterstate ? "Inter-State" : "Intra-State",
+                inv.taxableFormatted,
+                inv.cgstFormatted,
+                inv.sgstFormatted,
+                inv.igstFormatted,
+                inv.grandTotalFormatted,
+            ])
+        );
+    }
+
+    function handleExportLedger() {
+        downloadCsv(
+            `Stock_Ledger_Audit_${new Date().toISOString().slice(0, 10)}.csv`,
+            ["Entry ID", "Timestamp", "SKU", "Item", "Movement", "Signed Delta", "Total Value", "Source", "Batch"],
+            props.ledgerRows.map((r) => [
+                r.id,
+                r.createdAt,
+                r.skuCode,
+                r.itemName,
+                r.movementType,
+                r.qtyDeltaDisplay,
+                r.totalValueFormatted,
+                r.sourceType,
+                r.batchCode ?? "",
+            ])
+        );
+    }
+
     return (
         <div className="min-h-screen bg-slate-50 text-slate-900">
             {/* Top Role & Governance Bar */}
@@ -193,9 +248,28 @@ export function ErpWorkspace(props: Props) {
                         </h1>
                     </div>
 
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
+                        {(role === "AUDITOR" || role === "OWNER" || role === "ADMIN") && (
+                            <div className="flex gap-2">
+                                <button
+                                    type="button"
+                                    onClick={handleExportGstr1}
+                                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                                >
+                                    Export GSTR-1 CSV
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleExportLedger}
+                                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                                >
+                                    Export Stock Ledger CSV
+                                </button>
+                            </div>
+                        )}
+
                         <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                            Active Role Session:
+                            Active Role:
                         </label>
                         <select
                             value={selectedUserId}
@@ -217,7 +291,6 @@ export function ErpWorkspace(props: Props) {
             </header>
 
             <main className="mx-auto max-w-7xl space-y-8 px-6 py-8">
-                {/* Status Banners */}
                 {errorMsg && (
                     <div className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">
                         Error: {errorMsg}
@@ -230,15 +303,15 @@ export function ErpWorkspace(props: Props) {
                 )}
                 {isReadOnly && (
                     <div className="rounded-lg border border-blue-300 bg-blue-50 px-4 py-3 text-sm font-medium text-blue-900">
-                        Auditor Read-Only Mode: Mutation controls are locked. Full immutable stock ledger, variance flags, GST splits, and audit trail are visible below.
+                        Auditor Read-Only Mode: Mutation controls are locked. Full immutable stock ledger, variance flags, GST splits, CSV exports, and audit trail are active.
                     </div>
                 )}
 
-                {/* Executive Financial & GST Strip (Visible to Admin, Owner, Auditor) */}
+                {/* Executive Financial & GST Strip */}
                 {(role === "ADMIN" || role === "OWNER" || role === "AUDITOR") && (
                     <section className="grid grid-cols-2 gap-4 md:grid-cols-5">
                         <div className="rounded-xl border border-slate-200 bg-white p-4">
-                            <div className="text-xs font-medium text-slate-500">Revenue (Ex-GST)</div>
+                            <div className="text-xs font-medium text-slate-500">Net Revenue (Ex-GST)</div>
                             <div className="mt-1 text-xl font-bold text-slate-900">{props.financials.revenueExGst}</div>
                             <div className="mt-1 text-xs text-slate-500">COGS: {props.financials.cogs}</div>
                         </div>
@@ -379,7 +452,6 @@ export function ErpWorkspace(props: Props) {
                 {/* PROCUREMENT & PRODUCTION VIEW */}
                 {(role === "PRODUCTION" || role === "ADMIN" || role === "OWNER") && (
                     <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-                        {/* Raw Material Purchase */}
                         <section className="rounded-xl border border-slate-200 bg-white p-6">
                             <h2 className="mb-4 text-base font-bold text-slate-900">
                                 1. Record Raw Material / Packaging Purchase
@@ -473,7 +545,6 @@ export function ErpWorkspace(props: Props) {
                             </form>
                         </section>
 
-                        {/* Atomic Production Run */}
                         <section className="rounded-xl border border-slate-200 bg-white p-6">
                             <h2 className="mb-4 text-base font-bold text-slate-900">
                                 2. Execute BOM Production Run (Murukku 200 g)
@@ -598,7 +669,7 @@ export function ErpWorkspace(props: Props) {
                     </div>
                 )}
 
-                {/* ADMIN ORDER APPROVAL, GST INVOICING & DISPATCH PIPELINE */}
+                {/* ADMIN ORDER APPROVAL & GST INVOICING PIPELINE */}
                 <section className="rounded-xl border border-slate-200 bg-white p-6">
                     <h2 className="mb-4 text-base font-bold text-slate-900">
                         Sales Orders & Approval Queue
@@ -675,92 +746,135 @@ export function ErpWorkspace(props: Props) {
                     )}
                 </section>
 
-                {/* GST INVOICES, DISPATCH & PAYMENT RECEIPTS */}
+                {/* GST INVOICES, CREDIT NOTES, DISPATCH & PAYMENT RECEIPTS */}
                 <section className="rounded-xl border border-slate-200 bg-white p-6">
                     <h2 className="mb-4 text-base font-bold text-slate-900">
-                        GST Tax Invoices, Dispatch & Collections
+                        GST Tax Invoices, Credit Notes, Dispatch & Collections
                     </h2>
                     {props.invoices.length === 0 ? (
-                        <p className="text-sm text-slate-500">No GST invoices posted yet.</p>
+                        <p className="text-sm text-slate-500">No GST documents posted yet.</p>
                     ) : (
                         <div className="overflow-x-auto">
                             <table className="w-full text-left text-sm">
                                 <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
                                     <tr>
-                                        <th className="py-2 pr-4">Invoice #</th>
+                                        <th className="py-2 pr-4">Doc #</th>
                                         <th className="py-2 pr-4">Customer</th>
                                         <th className="py-2 pr-4">Taxable</th>
                                         <th className="py-2 pr-4">CGST</th>
                                         <th className="py-2 pr-4">SGST</th>
                                         <th className="py-2 pr-4">IGST</th>
-                                        <th className="py-2 pr-4">Grand Total</th>
-                                        <th className="py-2">Dispatch / Payment</th>
+                                        <th className="py-2 pr-4">Total</th>
+                                        <th className="py-2">Dispatch / Payment / Return</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
-                                    {props.invoices.map((inv) => (
-                                        <tr key={inv.id}>
-                                            <td className="py-2.5 pr-4 font-mono text-xs font-semibold">{inv.invoiceNumber}</td>
-                                            <td className="py-2.5 pr-4">{inv.customerName}</td>
-                                            <td className="py-2.5 pr-4">{inv.taxableFormatted}</td>
-                                            <td className="py-2.5 pr-4">{inv.cgstFormatted}</td>
-                                            <td className="py-2.5 pr-4">{inv.sgstFormatted}</td>
-                                            <td className="py-2.5 pr-4">{inv.igstFormatted}</td>
-                                            <td className="py-2.5 pr-4 font-bold">{inv.grandTotalFormatted}</td>
-                                            <td className="py-2.5">
-                                                <div className="flex flex-wrap items-center gap-2">
-                                                    {inv.isDispatched ? (
-                                                        <span className="rounded bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">
-                                                            Dispatched ({inv.dispatchNumber})
+                                    {props.invoices.map((inv) => {
+                                        const isCreditNote = inv.documentType === "CREDIT_NOTE";
+                                        return (
+                                            <tr key={inv.id} className={isCreditNote ? "bg-rose-50/60" : ""}>
+                                                <td className="py-2.5 pr-4 font-mono text-xs font-semibold">
+                                                    <div>{inv.invoiceNumber}</div>
+                                                    <span
+                                                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${isCreditNote
+                                                                ? "bg-rose-100 text-rose-800"
+                                                                : "bg-slate-100 text-slate-700"
+                                                            }`}
+                                                    >
+                                                        {isCreditNote ? "CREDIT NOTE (-)" : "TAX INVOICE"}
+                                                    </span>
+                                                </td>
+                                                <td className="py-2.5 pr-4">{inv.customerName}</td>
+                                                <td className="py-2.5 pr-4">{inv.taxableFormatted}</td>
+                                                <td className="py-2.5 pr-4">{inv.cgstFormatted}</td>
+                                                <td className="py-2.5 pr-4">{inv.sgstFormatted}</td>
+                                                <td className="py-2.5 pr-4">{inv.igstFormatted}</td>
+                                                <td className="py-2.5 pr-4 font-bold">{inv.grandTotalFormatted}</td>
+                                                <td className="py-2.5">
+                                                    {isCreditNote ? (
+                                                        <span className="text-xs font-medium text-rose-700">
+                                                            Stock restored ({inv.totalPackets} pkts) & GST reversed
                                                         </span>
                                                     ) : (
-                                                        !isReadOnly &&
-                                                        (role === "ADMIN" || role === "OWNER") && (
-                                                            <form action={runAction(dispatchInvoiceAction, "Dispatch")}>
-                                                                <input type="hidden" name="userId" value={activeUser.id} />
-                                                                <input type="hidden" name="invoiceId" value={inv.id} />
-                                                                <input type="hidden" name="vehicleNumber" value="TN-45-BZ-4190" />
-                                                                <button className="rounded bg-amber-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-700">
-                                                                    Dispatch & Deduct Stock
-                                                                </button>
-                                                            </form>
-                                                        )
-                                                    )}
+                                                        <div className="flex flex-wrap items-center gap-2">
+                                                            {inv.isDispatched ? (
+                                                                <span className="rounded bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">
+                                                                    Dispatched ({inv.dispatchNumber})
+                                                                </span>
+                                                            ) : (
+                                                                !isReadOnly &&
+                                                                (role === "ADMIN" || role === "OWNER") && (
+                                                                    <form action={runAction(dispatchInvoiceAction, "Dispatch")}>
+                                                                        <input type="hidden" name="userId" value={activeUser.id} />
+                                                                        <input type="hidden" name="invoiceId" value={inv.id} />
+                                                                        <input type="hidden" name="vehicleNumber" value="TN-45-BZ-4190" />
+                                                                        <button className="rounded bg-amber-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-700">
+                                                                            Dispatch & Deduct Stock
+                                                                        </button>
+                                                                    </form>
+                                                                )
+                                                            )}
 
-                                                    {!isReadOnly && (role === "ADMIN" || role === "OWNER") && (
-                                                        <form
-                                                            action={runAction(recordPaymentAction, "Payment receipt")}
-                                                            className="flex items-center gap-1"
-                                                        >
-                                                            <input type="hidden" name="userId" value={activeUser.id} />
-                                                            <input type="hidden" name="customerId" value={inv.customerId} />
-                                                            <input type="hidden" name="invoiceId" value={inv.id} />
-                                                            <input
-                                                                type="number"
-                                                                step="0.01"
-                                                                name="amountRupees"
-                                                                placeholder="₹ Amount"
-                                                                required
-                                                                className="w-24 rounded border border-slate-300 px-2 py-1 text-xs"
-                                                            />
-                                                            <select
-                                                                name="paymentMode"
-                                                                className="rounded border border-slate-300 px-1.5 py-1 text-xs"
-                                                            >
-                                                                <option value="UPI">UPI</option>
-                                                                <option value="NEFT_RTGS">NEFT</option>
-                                                                <option value="CASH">CASH</option>
-                                                                <option value="CHEQUE">CHEQUE</option>
-                                                            </select>
-                                                            <button className="rounded bg-slate-800 px-2 py-1 text-xs font-semibold text-white hover:bg-slate-700">
-                                                                Collect
-                                                            </button>
-                                                        </form>
+                                                            {!isReadOnly && (role === "ADMIN" || role === "OWNER") && (
+                                                                <form
+                                                                    action={runAction(recordPaymentAction, "Payment receipt")}
+                                                                    className="flex items-center gap-1"
+                                                                >
+                                                                    <input type="hidden" name="userId" value={activeUser.id} />
+                                                                    <input type="hidden" name="customerId" value={inv.customerId} />
+                                                                    <input type="hidden" name="invoiceId" value={inv.id} />
+                                                                    <input
+                                                                        type="number"
+                                                                        step="0.01"
+                                                                        name="amountRupees"
+                                                                        placeholder="₹ Pay"
+                                                                        required
+                                                                        className="w-20 rounded border border-slate-300 px-2 py-1 text-xs"
+                                                                    />
+                                                                    <select
+                                                                        name="paymentMode"
+                                                                        className="rounded border border-slate-300 px-1.5 py-1 text-xs"
+                                                                    >
+                                                                        <option value="UPI">UPI</option>
+                                                                        <option value="NEFT_RTGS">NEFT</option>
+                                                                        <option value="CASH">CASH</option>
+                                                                        <option value="CHEQUE">CHEQUE</option>
+                                                                    </select>
+                                                                    <button className="rounded bg-slate-800 px-2 py-1 text-xs font-semibold text-white hover:bg-slate-700">
+                                                                        Collect
+                                                                    </button>
+                                                                </form>
+                                                            )}
+
+                                                            {!isReadOnly &&
+                                                                inv.isDispatched &&
+                                                                (role === "ADMIN" || role === "OWNER") && (
+                                                                    <form
+                                                                        action={runAction(issueCreditNoteAction, "Sales return & Credit Note")}
+                                                                        className="flex items-center gap-1"
+                                                                    >
+                                                                        <input type="hidden" name="userId" value={activeUser.id} />
+                                                                        <input type="hidden" name="originalInvoiceId" value={inv.id} />
+                                                                        <input
+                                                                            type="number"
+                                                                            min={1}
+                                                                            max={inv.totalPackets}
+                                                                            name="returnQtyPackets"
+                                                                            placeholder="Ret pkts"
+                                                                            required
+                                                                            className="w-20 rounded border border-rose-300 px-2 py-1 text-xs"
+                                                                        />
+                                                                        <button className="rounded bg-rose-600 px-2 py-1 text-xs font-semibold text-white hover:bg-rose-700">
+                                                                            Return / CN
+                                                                        </button>
+                                                                    </form>
+                                                                )}
+                                                        </div>
                                                     )}
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    ))}
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
                                 </tbody>
                             </table>
                         </div>
@@ -833,7 +947,7 @@ export function ErpWorkspace(props: Props) {
                             <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
                                 <tr>
                                     <th className="py-2">Customer</th>
-                                    <th className="py-2">Billed</th>
+                                    <th className="py-2">Net Billed</th>
                                     <th className="py-2">Collected</th>
                                     <th className="py-2">Outstanding</th>
                                 </tr>
@@ -853,7 +967,7 @@ export function ErpWorkspace(props: Props) {
 
                     <section className="rounded-xl border border-slate-200 bg-white p-6">
                         <h2 className="mb-4 text-base font-bold text-slate-900">
-                            Immutable Audit Trail (Recent 15 Events)
+                            Immutable Audit Trail (Recent 25 Events)
                         </h2>
                         <div className="max-h-64 space-y-2 overflow-y-auto text-xs">
                             {props.auditLogs.map((log) => (
