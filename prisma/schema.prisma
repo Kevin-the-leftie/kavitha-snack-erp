@@ -6,3 +6,478 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum UserRole {
+  SALESMAN
+  ADMIN
+  PRODUCTION
+  AUDITOR
+  OWNER
+}
+
+enum CustomerType {
+  RETAILER
+  DISTRIBUTOR
+}
+
+enum ItemType {
+  RAW_MATERIAL
+  PACKAGING
+  FINISHED_GOOD
+}
+
+enum BaseUom {
+  G
+  ML
+  PCS
+}
+
+enum MovementType {
+  OPENING_BALANCE
+  PURCHASE_RECEIPT
+  PROD_RM_ISSUE
+  PROD_PKG_ISSUE
+  PROD_PKG_WASTAGE
+  PROD_FG_OUTPUT
+  SALES_DISPATCH
+  SALES_RETURN
+  STOCK_ADJUSTMENT
+}
+
+enum RunStatus {
+  DRAFT
+  COMPLETED
+}
+
+enum OrderStatus {
+  SUBMITTED
+  APPROVED
+  REJECTED
+  INVOICED
+  DISPATCHED
+}
+
+enum InvoiceDocType {
+  TAX_INVOICE
+  CREDIT_NOTE
+}
+
+enum InvoiceStatus {
+  POSTED
+  CANCELLED
+}
+
+enum PaymentMode {
+  CASH
+  UPI
+  NEFT_RTGS
+  CHEQUE
+}
+
+// ==========================================
+// 1. GOVERNANCE & PARTIES
+// ==========================================
+
+model User {
+  id           BigInt   @id @default(autoincrement())
+  fullName     String   @map("full_name") @db.VarChar(120)
+  email        String   @unique @db.VarChar(150)
+  passwordHash String   @map("password_hash")
+  role         UserRole
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  auditLogs             AuditLog[]
+  assignedCustomers     Customer[]
+  purchasesCreated      Purchase[]
+  ledgerEntries         StockLedger[]
+  productionRunsCreated ProductionRun[]
+  salesmanOrders        SalesOrder[]    @relation("SalesmanOrders")
+  approvedOrders        SalesOrder[]    @relation("ApprovedOrders")
+  invoicesCreated       Invoice[]
+  dispatchesCreated     Dispatch[]
+  paymentsRecorded      Payment[]
+
+  @@map("users")
+}
+
+model AuditLog {
+  id          BigInt   @id @default(autoincrement())
+  entityTable String   @map("entity_table") @db.VarChar(60)
+  entityId    BigInt   @map("entity_id")
+  action      String   @db.VarChar(30)
+  oldData     Json?    @map("old_data")
+  newData     Json?    @map("new_data")
+  changedBy   BigInt   @map("changed_by")
+  changedAt   DateTime @default(now()) @map("changed_at")
+
+  user User @relation(fields: [changedBy], references: [id])
+
+  @@index([entityTable, entityId])
+  @@map("audit_logs")
+}
+
+model Customer {
+  id               BigInt       @id @default(autoincrement())
+  name             String       @db.VarChar(150)
+  customerType     CustomerType @map("customer_type")
+  gstin            String?      @db.VarChar(15)
+  stateCode        String       @map("state_code") @db.Char(2)
+  stateName        String       @map("state_name") @db.VarChar(60)
+  billingAddress   String       @map("billing_address")
+  assignedSalesman BigInt?      @map("assigned_salesman")
+  createdAt        DateTime     @default(now()) @map("created_at")
+
+  salesman    User?        @relation(fields: [assignedSalesman], references: [id])
+  salesOrders SalesOrder[]
+  invoices    Invoice[]
+  payments    Payment[]
+
+  @@map("customers")
+}
+
+model Supplier {
+  id        BigInt   @id @default(autoincrement())
+  name      String   @db.VarChar(150)
+  gstin     String?  @db.VarChar(15)
+  stateCode String   @map("state_code") @db.Char(2)
+  phone     String?  @db.VarChar(20)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  purchases Purchase[]
+
+  @@map("suppliers")
+}
+
+// ==========================================
+// 2. CATALOG & MULTI-PACK BOM ENGINE
+// ==========================================
+
+model Recipe {
+  id                   BigInt   @id @default(autoincrement())
+  name                 String   @db.VarChar(120)
+  standardBatchYieldG  Decimal  @map("standard_batch_yield_g") @db.Decimal(14, 4)
+  varianceToleranceBps Int      @default(300) @map("variance_tolerance_bps")
+  notes                String?
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  recipeLines   RecipeLine[]
+  finishedItems Item[]
+
+  @@map("recipes")
+}
+
+model Item {
+  id                   BigInt   @id @default(autoincrement())
+  skuCode              String   @unique @map("sku_code") @db.VarChar(40)
+  name                 String   @db.VarChar(150)
+  itemType             ItemType @map("item_type")
+  baseUom              BaseUom  @map("base_uom")
+  displayUom           String   @map("display_uom") @db.VarChar(15)
+  uomToBaseFactor      Decimal  @map("uom_to_base_factor") @db.Decimal(12, 4)
+  weightedAvgCostPaise Decimal  @default(0) @map("weighted_avg_cost_paise") @db.Decimal(14, 4)
+  reorderLevelBase     Decimal  @default(0) @map("reorder_level_base") @db.Decimal(14, 4)
+
+  // Finished Good Specific Fields
+  recipeId          BigInt?  @map("recipe_id")
+  netWeightG        Decimal? @map("net_weight_g") @db.Decimal(12, 4)
+  sellingPricePaise BigInt?  @map("selling_price_paise")
+  hsnCode           String?  @map("hsn_code") @db.VarChar(10)
+  gstRateBps        Int?     @map("gst_rate_bps")
+
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  recipe                 Recipe?                 @relation(fields: [recipeId], references: [id])
+  recipeLines            RecipeLine[]
+  finishedPackaging      SkuPackagingLine[]      @relation("FinishedSkuPackaging")
+  usedAsPackaging        SkuPackagingLine[]      @relation("PackagingMaterialUsage")
+  purchaseLines          PurchaseLine[]
+  stockLedger            StockLedger[]
+  productionRuns         ProductionRun[]
+  productionConsumptions ProductionConsumption[]
+  salesOrderLines        SalesOrderLine[]
+  invoiceLines           InvoiceLine[]
+
+  @@map("items")
+}
+
+model RecipeLine {
+  id         BigInt  @id @default(autoincrement())
+  recipeId   BigInt  @map("recipe_id")
+  rawItemId  BigInt  @map("raw_item_id")
+  stdQtyBase Decimal @map("std_qty_base") @db.Decimal(14, 4)
+
+  recipe  Recipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  rawItem Item   @relation(fields: [rawItemId], references: [id])
+
+  @@unique([recipeId, rawItemId])
+  @@map("recipe_lines")
+}
+
+model SkuPackagingLine {
+  id               BigInt  @id @default(autoincrement())
+  finishedItemId   BigInt  @map("finished_item_id")
+  packagingItemId  BigInt  @map("packaging_item_id")
+  qtyPerPacketBase Decimal @map("qty_per_packet_base") @db.Decimal(14, 6)
+
+  finishedItem  Item @relation("FinishedSkuPackaging", fields: [finishedItemId], references: [id], onDelete: Cascade)
+  packagingItem Item @relation("PackagingMaterialUsage", fields: [packagingItemId], references: [id])
+
+  @@unique([finishedItemId, packagingItemId])
+  @@map("sku_packaging_lines")
+}
+
+// ==========================================
+// 3. PROCUREMENT & STOCK LEDGER
+// ==========================================
+
+model Purchase {
+  id                BigInt   @id @default(autoincrement())
+  purchaseNumber    String   @unique @map("purchase_number") @db.VarChar(40)
+  supplierId        BigInt?  @map("supplier_id")
+  purchaseDate      DateTime @map("purchase_date") @db.Date
+  invoiceRef        String?  @map("invoice_ref") @db.VarChar(60)
+  totalTaxablePaise BigInt   @map("total_taxable_paise")
+  totalGstPaise     BigInt   @default(0) @map("total_gst_paise")
+  grandTotalPaise   BigInt   @map("grand_total_paise")
+  createdBy         BigInt   @map("created_by")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  supplier Supplier?      @relation(fields: [supplierId], references: [id])
+  creator  User           @relation(fields: [createdBy], references: [id])
+  lines    PurchaseLine[]
+
+  @@map("purchases")
+}
+
+model PurchaseLine {
+  id             BigInt    @id @default(autoincrement())
+  purchaseId     BigInt    @map("purchase_id")
+  itemId         BigInt    @map("item_id")
+  qtyBase        Decimal   @map("qty_base") @db.Decimal(14, 4)
+  unitCostPaise  Decimal   @map("unit_cost_paise") @db.Decimal(14, 4)
+  lineTotalPaise BigInt    @map("line_total_paise")
+  batchCode      String?   @map("batch_code") @db.VarChar(50)
+  expiryDate     DateTime? @map("expiry_date") @db.Date
+
+  purchase Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  item     Item     @relation(fields: [itemId], references: [id])
+
+  @@map("purchase_lines")
+}
+
+model StockLedger {
+  id              BigInt       @id @default(autoincrement())
+  itemId          BigInt       @map("item_id")
+  movementType    MovementType @map("movement_type")
+  qtyDeltaBase    Decimal      @map("qty_delta_base") @db.Decimal(14, 4)
+  unitCostPaise   Decimal      @map("unit_cost_paise") @db.Decimal(14, 4)
+  totalValuePaise BigInt       @map("total_value_paise")
+  sourceType      String       @map("source_type") @db.VarChar(30)
+  sourceId        BigInt       @map("source_id")
+  batchCode       String?      @map("batch_code") @db.VarChar(50)
+  expiryDate      DateTime?    @map("expiry_date") @db.Date
+  createdBy       BigInt       @map("created_by")
+  createdAt       DateTime     @default(now()) @map("created_at")
+
+  item    Item @relation(fields: [itemId], references: [id])
+  creator User @relation(fields: [createdBy], references: [id])
+
+  @@index([itemId, createdAt])
+  @@index([sourceType, sourceId])
+  @@map("stock_ledger")
+}
+
+// ==========================================
+// 4. PRODUCTION & COSTING
+// ==========================================
+
+model ProductionRun {
+  id                 BigInt    @id @default(autoincrement())
+  runNumber          String    @unique @map("run_number") @db.VarChar(40)
+  finishedItemId     BigInt    @map("finished_item_id")
+  runDate            DateTime  @map("run_date") @db.Date
+  batchMultiplier    Decimal   @map("batch_multiplier") @db.Decimal(10, 4)
+  expectedPackets    Int       @map("expected_packets")
+  actualGoodPackets  Int       @map("actual_good_packets")
+  yieldVarianceBps   Int       @map("yield_variance_bps")
+  yieldFlagged       Boolean   @default(false) @map("yield_flagged")
+  rmCostPaise        BigInt    @default(0) @map("rm_cost_paise")
+  pkgCostPaise       BigInt    @default(0) @map("pkg_cost_paise")
+  overheadCostPaise  BigInt    @default(0) @map("overhead_cost_paise")
+  totalRunCostPaise  BigInt    @default(0) @map("total_run_cost_paise")
+  costPerPacketPaise BigInt    @default(0) @map("cost_per_packet_paise")
+  status             RunStatus @default(COMPLETED)
+  batchCode          String?   @map("batch_code") @db.VarChar(50)
+  expiryDate         DateTime? @map("expiry_date") @db.Date
+  createdBy          BigInt    @map("created_by")
+  createdAt          DateTime  @default(now()) @map("created_at")
+
+  finishedItem Item                    @relation(fields: [finishedItemId], references: [id])
+  creator      User                    @relation(fields: [createdBy], references: [id])
+  consumptions ProductionConsumption[]
+  overheads    ProductionOverhead[]
+
+  @@map("production_runs")
+}
+
+model ProductionConsumption {
+  id              BigInt  @id @default(autoincrement())
+  productionRunId BigInt  @map("production_run_id")
+  itemId          BigInt  @map("item_id")
+  plannedQtyBase  Decimal @map("planned_qty_base") @db.Decimal(14, 4)
+  actualUsedBase  Decimal @map("actual_used_base") @db.Decimal(14, 4)
+  wastageQtyBase  Decimal @default(0) @map("wastage_qty_base") @db.Decimal(14, 4)
+  varianceBps     Int     @map("variance_bps")
+  isFlagged       Boolean @default(false) @map("is_flagged")
+  unitCostPaise   Decimal @map("unit_cost_paise") @db.Decimal(14, 4)
+  totalCostPaise  BigInt  @map("total_cost_paise")
+
+  productionRun ProductionRun @relation(fields: [productionRunId], references: [id], onDelete: Cascade)
+  item          Item          @relation(fields: [itemId], references: [id])
+
+  @@map("production_consumptions")
+}
+
+model ProductionOverhead {
+  id              BigInt  @id @default(autoincrement())
+  productionRunId BigInt  @map("production_run_id")
+  overheadType    String  @map("overhead_type") @db.VarChar(40)
+  description     String? @db.VarChar(150)
+  amountPaise     BigInt  @map("amount_paise")
+
+  productionRun ProductionRun @relation(fields: [productionRunId], references: [id], onDelete: Cascade)
+
+  @@map("production_overheads")
+}
+
+// ==========================================
+// 5. SALES, GST INVOICES, DISPATCH & COLLECTIONS
+// ==========================================
+
+model SalesOrder {
+  id              BigInt      @id @default(autoincrement())
+  orderNumber     String      @unique @map("order_number") @db.VarChar(40)
+  clientOrderUuid String?     @unique @map("client_order_uuid") @db.Uuid
+  customerId      BigInt      @map("customer_id")
+  salesmanId      BigInt      @map("salesman_id")
+  orderDate       DateTime    @map("order_date") @db.Date
+  status          OrderStatus @default(SUBMITTED)
+  rejectionReason String?     @map("rejection_reason")
+  approvedBy      BigInt?     @map("approved_by")
+  approvedAt      DateTime?   @map("approved_at")
+  createdAt       DateTime    @default(now()) @map("created_at")
+
+  customer Customer         @relation(fields: [customerId], references: [id])
+  salesman User             @relation("SalesmanOrders", fields: [salesmanId], references: [id])
+  approver User?            @relation("ApprovedOrders", fields: [approvedBy], references: [id])
+  lines    SalesOrderLine[]
+  invoices Invoice[]
+
+  @@map("sales_orders")
+}
+
+model SalesOrderLine {
+  id             BigInt @id @default(autoincrement())
+  salesOrderId   BigInt @map("sales_order_id")
+  finishedItemId BigInt @map("finished_item_id")
+  qtyPackets     Int    @map("qty_packets")
+  unitPricePaise BigInt @map("unit_price_paise")
+
+  salesOrder   SalesOrder @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
+  finishedItem Item       @relation(fields: [finishedItemId], references: [id])
+
+  @@map("sales_order_lines")
+}
+
+model Invoice {
+  id                     BigInt         @id @default(autoincrement())
+  invoiceNumber          String         @unique @map("invoice_number") @db.VarChar(40)
+  financialYear          String         @map("financial_year") @db.VarChar(10)
+  documentType           InvoiceDocType @default(TAX_INVOICE) @map("document_type")
+  linkedInvoiceId        BigInt?        @map("linked_invoice_id")
+  salesOrderId           BigInt?        @map("sales_order_id")
+  customerId             BigInt         @map("customer_id")
+  invoiceDate            DateTime       @map("invoice_date") @db.Date
+  factoryStateCode       String         @default("33") @map("factory_state_code") @db.Char(2)
+  placeOfSupplyStateCode String         @map("place_of_supply_state_code") @db.Char(2)
+  isInterstate           Boolean        @map("is_interstate")
+  taxableValuePaise      BigInt         @map("taxable_value_paise")
+  cgstPaise              BigInt         @default(0) @map("cgst_paise")
+  sgstPaise              BigInt         @default(0) @map("sgst_paise")
+  igstPaise              BigInt         @default(0) @map("igst_paise")
+  grandTotalPaise        BigInt         @map("grand_total_paise")
+  status                 InvoiceStatus  @default(POSTED)
+  createdBy              BigInt         @map("created_by")
+  createdAt              DateTime       @default(now()) @map("created_at")
+
+  linkedInvoice Invoice?      @relation("InvoiceCreditNote", fields: [linkedInvoiceId], references: [id])
+  creditNotes   Invoice[]     @relation("InvoiceCreditNote")
+  salesOrder    SalesOrder?   @relation(fields: [salesOrderId], references: [id])
+  customer      Customer      @relation(fields: [customerId], references: [id])
+  creator       User          @relation(fields: [createdBy], references: [id])
+  lines         InvoiceLine[]
+  dispatches    Dispatch[]
+  payments      Payment[]
+
+  @@map("invoices")
+}
+
+model InvoiceLine {
+  id                BigInt @id @default(autoincrement())
+  invoiceId         BigInt @map("invoice_id")
+  finishedItemId    BigInt @map("finished_item_id")
+  hsnCode           String @map("hsn_code") @db.VarChar(10)
+  qtyPackets        Int    @map("qty_packets")
+  unitPricePaise    BigInt @map("unit_price_paise")
+  taxableValuePaise BigInt @map("taxable_value_paise")
+  gstRateBps        Int    @map("gst_rate_bps")
+  cgstPaise         BigInt @default(0) @map("cgst_paise")
+  sgstPaise         BigInt @default(0) @map("sgst_paise")
+  igstPaise         BigInt @default(0) @map("igst_paise")
+  lineTotalPaise    BigInt @map("line_total_paise")
+
+  invoice      Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  finishedItem Item    @relation(fields: [finishedItemId], references: [id])
+
+  @@map("invoice_lines")
+}
+
+model Dispatch {
+  id             BigInt   @id @default(autoincrement())
+  dispatchNumber String   @unique @map("dispatch_number") @db.VarChar(40)
+  invoiceId      BigInt   @map("invoice_id")
+  dispatchDate   DateTime @map("dispatch_date") @db.Date
+  vehicleNumber  String?  @map("vehicle_number") @db.VarChar(30)
+  dispatchedBy   BigInt   @map("dispatched_by")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  invoice    Invoice @relation(fields: [invoiceId], references: [id])
+  dispatcher User    @relation(fields: [dispatchedBy], references: [id])
+
+  @@map("dispatches")
+}
+
+model Payment {
+  id            BigInt      @id @default(autoincrement())
+  receiptNumber String      @unique @map("receipt_number") @db.VarChar(40)
+  customerId    BigInt      @map("customer_id")
+  invoiceId     BigInt?     @map("invoice_id")
+  paymentDate   DateTime    @map("payment_date") @db.Date
+  amountPaise   BigInt      @map("amount_paise")
+  paymentMode   PaymentMode @map("payment_mode")
+  referenceNote String?     @map("reference_note") @db.VarChar(100)
+  recordedBy    BigInt      @map("recorded_by")
+  createdAt     DateTime    @default(now()) @map("created_at")
+
+  customer Customer @relation(fields: [customerId], references: [id])
+  invoice  Invoice? @relation(fields: [invoiceId], references: [id])
+  recorder User     @relation(fields: [recordedBy], references: [id])
+
+  @@map("payments")
+}

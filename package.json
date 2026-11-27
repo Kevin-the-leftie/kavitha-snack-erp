@@ -9,6 +9,9 @@
     "lint": "eslint",
     "postinstall": "prisma skills sync || exit 0"
   },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  },
   "dependencies": {
     "@prisma/client": "^6.19.3",
     "decimal.js": "^10.6.0",
