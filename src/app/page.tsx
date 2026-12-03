@@ -128,8 +128,12 @@ async function ErpDashboardLoader() {
     id: inv.id.toString(),
     invoiceNumber: inv.invoiceNumber,
     documentType: inv.documentType,
+    invoiceDate: inv.invoiceDate.toISOString().slice(0, 10),
+    linkedInvoiceNumber: inv.linkedInvoice?.invoiceNumber ?? null,
     customerName: inv.customer.name,
     customerId: inv.customerId.toString(),
+    customerGstin: inv.customer.gstin,
+    customerStateName: inv.customer.stateName,
     stateCode: inv.placeOfSupplyStateCode,
     isInterstate: inv.isInterstate,
     totalPackets: inv.lines.reduce((sum, l) => sum + l.qtyPackets, 0),
@@ -140,6 +144,20 @@ async function ErpDashboardLoader() {
     grandTotalFormatted: formatPaise(inv.grandTotalPaise),
     isDispatched: inv.dispatches.length > 0,
     dispatchNumber: inv.dispatches[0]?.dispatchNumber ?? null,
+    lines: inv.lines.map((line) => ({
+      id: line.id.toString(),
+      skuCode: line.finishedItem.skuCode,
+      itemName: line.finishedItem.name,
+      hsnCode: line.hsnCode,
+      qtyPackets: line.qtyPackets,
+      unitPriceFormatted: formatPaise(line.unitPricePaise),
+      taxableFormatted: formatPaise(line.taxableValuePaise),
+      gstRatePct: `${new Decimal(line.gstRateBps).div(100).toFixed(2)}%`,
+      cgstFormatted: formatPaise(line.cgstPaise),
+      sgstFormatted: formatPaise(line.sgstPaise),
+      igstFormatted: formatPaise(line.igstPaise),
+      lineTotalFormatted: formatPaise(line.lineTotalPaise),
+    })),
   }));
 
   const serializedRuns = execSummary.recentRuns.map((run) => ({

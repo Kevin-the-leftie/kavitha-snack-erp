@@ -55,22 +55,42 @@ export interface SerializedOrder {
     totalFormatted: string;
 }
 
+export interface SerializedInvoiceLine {
+  id: string;
+  skuCode: string;
+  itemName: string;
+  hsnCode: string;
+  qtyPackets: number;
+  unitPriceFormatted: string;
+  taxableFormatted: string;
+  gstRatePct: string;
+  cgstFormatted: string;
+  sgstFormatted: string;
+  igstFormatted: string;
+  lineTotalFormatted: string;
+}
+
 export interface SerializedInvoice {
-    id: string;
-    invoiceNumber: string;
-    documentType: "TAX_INVOICE" | "CREDIT_NOTE";
-    customerName: string;
-    customerId: string;
-    stateCode: string;
-    isInterstate: boolean;
-    totalPackets: number;
-    taxableFormatted: string;
-    cgstFormatted: string;
-    sgstFormatted: string;
-    igstFormatted: string;
-    grandTotalFormatted: string;
-    isDispatched: boolean;
-    dispatchNumber: string | null;
+  id: string;
+  invoiceNumber: string;
+  documentType: "TAX_INVOICE" | "CREDIT_NOTE";
+  invoiceDate: string;
+  linkedInvoiceNumber: string | null;
+  customerName: string;
+  customerId: string;
+  customerGstin: string | null;
+  customerStateName: string;
+  stateCode: string;
+  isInterstate: boolean;
+  totalPackets: number;
+  taxableFormatted: string;
+  cgstFormatted: string;
+  sgstFormatted: string;
+  igstFormatted: string;
+  grandTotalFormatted: string;
+  isDispatched: boolean;
+  dispatchNumber: string | null;
+  lines: SerializedInvoiceLine[];
 }
 
 export interface SerializedRun {
@@ -201,6 +221,7 @@ export function ErpWorkspace(props: Props) {
     const [activeTab, setActiveTab] = useState<WorkspaceTab>(
         defaultTabForRole(initialUser?.role ?? "ADMIN")
     );
+  const [previewInvoice, setPreviewInvoice] = useState<SerializedInvoice | null>(null);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
     const [successMsg, setSuccessMsg] = useState<string | null>(null);
     const [isPending, startTransition] = useTransition();
@@ -1394,139 +1415,149 @@ export function ErpWorkspace(props: Props) {
                                                                 {inv.grandTotalFormatted}
                                                             </td>
                                                             <td className="py-2.5">
-                                                                {isCreditNote ? (
-                                                                    <span className="text-xs font-medium text-rose-700">
-                                                                        Stock restored ({inv.totalPackets} pkts) &
-                                                                        GST reversed
-                                                                    </span>
-                                                                ) : (
-                                                                    <div className="flex flex-wrap items-center gap-2">
-                                                                        {inv.isDispatched ? (
-                                                                            <span className="rounded bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">
-                                                                                Dispatched ({inv.dispatchNumber})
-                                                                            </span>
-                                                                        ) : (
-                                                                            !isReadOnly &&
-                                                                            (role === "ADMIN" ||
-                                                                                role === "OWNER") && (
-                                                                                <form
-                                                                                    action={runAction(
-                                                                                        dispatchInvoiceAction,
-                                                                                        "Dispatch"
-                                                                                    )}
-                                                                                >
-                                                                                    <input
-                                                                                        type="hidden"
-                                                                                        name="userId"
-                                                                                        value={activeUser.id}
-                                                                                    />
-                                                                                    <input
-                                                                                        type="hidden"
-                                                                                        name="invoiceId"
-                                                                                        value={inv.id}
-                                                                                    />
-                                                                                    <input
-                                                                                        type="hidden"
-                                                                                        name="vehicleNumber"
-                                                                                        value="TN-45-BZ-4190"
-                                                                                    />
-                                                                                    <button className="rounded bg-amber-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-700">
-                                                                                        Dispatch & Deduct Stock
-                                                                                    </button>
-                                                                                </form>
-                                                                            )
-                                                                        )}
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewInvoice(inv)}
+                                    className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                                  >
+                                    View / Print
+                                  </button>
 
-                                                                        {!isReadOnly &&
-                                                                            (role === "ADMIN" ||
-                                                                                role === "OWNER") && (
-                                                                                <form
-                                                                                    action={runAction(
-                                                                                        recordPaymentAction,
-                                                                                        "Payment receipt"
-                                                                                    )}
-                                                                                    className="flex items-center gap-1"
-                                                                                >
-                                                                                    <input
-                                                                                        type="hidden"
-                                                                                        name="userId"
-                                                                                        value={activeUser.id}
-                                                                                    />
-                                                                                    <input
-                                                                                        type="hidden"
-                                                                                        name="customerId"
-                                                                                        value={inv.customerId}
-                                                                                    />
-                                                                                    <input
-                                                                                        type="hidden"
-                                                                                        name="invoiceId"
-                                                                                        value={inv.id}
-                                                                                    />
-                                                                                    <input
-                                                                                        type="number"
-                                                                                        step="0.01"
-                                                                                        name="amountRupees"
-                                                                                        placeholder="₹ Pay"
-                                                                                        required
-                                                                                        className="w-20 rounded border border-slate-300 px-2 py-1 text-xs"
-                                                                                    />
-                                                                                    <select
-                                                                                        name="paymentMode"
-                                                                                        className="rounded border border-slate-300 px-1.5 py-1 text-xs"
-                                                                                    >
-                                                                                        <option value="UPI">UPI</option>
-                                                                                        <option value="NEFT_RTGS">
-                                                                                            NEFT
-                                                                                        </option>
-                                                                                        <option value="CASH">CASH</option>
-                                                                                        <option value="CHEQUE">
-                                                                                            CHEQUE
-                                                                                        </option>
-                                                                                    </select>
-                                                                                    <button className="rounded bg-slate-800 px-2 py-1 text-xs font-semibold text-white hover:bg-slate-700">
-                                                                                        Collect
-                                                                                    </button>
-                                                                                </form>
-                                                                            )}
+                                  {isCreditNote ? (
+                                    <span className="text-xs font-medium text-rose-700">
+                                      Stock restored ({inv.totalPackets} pkts) &
+                                      GST reversed
+                                    </span>
+                                  ) : (
+                                    <>
+                                      {inv.isDispatched ? (
+                                        <span className="rounded bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">
+                                          Dispatched ({inv.dispatchNumber})
+                                        </span>
+                                      ) : (
+                                        !isReadOnly &&
+                                        (role === "ADMIN" ||
+                                          role === "OWNER") && (
+                                          <form
+                                            action={runAction(
+                                              dispatchInvoiceAction,
+                                              "Dispatch"
+                                            )}
+                                          >
+                                            <input
+                                              type="hidden"
+                                              name="userId"
+                                              value={activeUser.id}
+                                            />
+                                            <input
+                                              type="hidden"
+                                              name="invoiceId"
+                                              value={inv.id}
+                                            />
+                                            <input
+                                              type="hidden"
+                                              name="vehicleNumber"
+                                              value="TN-45-BZ-4190"
+                                            />
+                                            <button className="rounded bg-amber-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-700">
+                                              Dispatch & Deduct Stock
+                                            </button>
+                                          </form>
+                                        )
+                                      )}
 
-                                                                        {!isReadOnly &&
-                                                                            inv.isDispatched &&
-                                                                            (role === "ADMIN" ||
-                                                                                role === "OWNER") && (
-                                                                                <form
-                                                                                    action={runAction(
-                                                                                        issueCreditNoteAction,
-                                                                                        "Sales return & Credit Note"
-                                                                                    )}
-                                                                                    className="flex items-center gap-1"
-                                                                                >
-                                                                                    <input
-                                                                                        type="hidden"
-                                                                                        name="userId"
-                                                                                        value={activeUser.id}
-                                                                                    />
-                                                                                    <input
-                                                                                        type="hidden"
-                                                                                        name="originalInvoiceId"
-                                                                                        value={inv.id}
-                                                                                    />
-                                                                                    <input
-                                                                                        type="number"
-                                                                                        min={1}
-                                                                                        max={inv.totalPackets}
-                                                                                        name="returnQtyPackets"
-                                                                                        placeholder="Ret pkts"
-                                                                                        required
-                                                                                        className="w-20 rounded border border-rose-300 px-2 py-1 text-xs"
-                                                                                    />
-                                                                                    <button className="rounded bg-rose-600 px-2 py-1 text-xs font-semibold text-white hover:bg-rose-700">
-                                                                                        Return / CN
-                                                                                    </button>
-                                                                                </form>
-                                                                            )}
-                                                                    </div>
-                                                                )}
-                                                            </td>
+                                      {!isReadOnly &&
+                                        (role === "ADMIN" ||
+                                          role === "OWNER") && (
+                                          <form
+                                            action={runAction(
+                                              recordPaymentAction,
+                                              "Payment receipt"
+                                            )}
+                                            className="flex items-center gap-1"
+                                          >
+                                            <input
+                                              type="hidden"
+                                              name="userId"
+                                              value={activeUser.id}
+                                            />
+                                            <input
+                                              type="hidden"
+                                              name="customerId"
+                                              value={inv.customerId}
+                                            />
+                                            <input
+                                              type="hidden"
+                                              name="invoiceId"
+                                              value={inv.id}
+                                            />
+                                            <input
+                                              type="number"
+                                              step="0.01"
+                                              name="amountRupees"
+                                              placeholder="? Pay"
+                                              required
+                                              className="w-20 rounded border border-slate-300 px-2 py-1 text-xs"
+                                            />
+                                            <select
+                                              name="paymentMode"
+                                              className="rounded border border-slate-300 px-1.5 py-1 text-xs"
+                                            >
+                                              <option value="UPI">UPI</option>
+                                              <option value="NEFT_RTGS">
+                                                NEFT
+                                              </option>
+                                              <option value="CASH">CASH</option>
+                                              <option value="CHEQUE">
+                                                CHEQUE
+                                              </option>
+                                            </select>
+                                            <button className="rounded bg-slate-800 px-2 py-1 text-xs font-semibold text-white hover:bg-slate-700">
+                                              Collect
+                                            </button>
+                                          </form>
+                                        )}
+
+                                      {!isReadOnly &&
+                                        inv.isDispatched &&
+                                        (role === "ADMIN" ||
+                                          role === "OWNER") && (
+                                          <form
+                                            action={runAction(
+                                              issueCreditNoteAction,
+                                              "Sales return & Credit Note"
+                                            )}
+                                            className="flex items-center gap-1"
+                                          >
+                                            <input
+                                              type="hidden"
+                                              name="userId"
+                                              value={activeUser.id}
+                                            />
+                                            <input
+                                              type="hidden"
+                                              name="originalInvoiceId"
+                                              value={inv.id}
+                                            />
+                                            <input
+                                              type="number"
+                                              min={1}
+                                              max={inv.totalPackets}
+                                              name="returnQtyPackets"
+                                              placeholder="Ret pkts"
+                                              required
+                                              className="w-20 rounded border border-rose-300 px-2 py-1 text-xs"
+                                            />
+                                            <button className="rounded bg-rose-600 px-2 py-1 text-xs font-semibold text-white hover:bg-rose-700">
+                                              Return / CN
+                                            </button>
+                                          </form>
+                                        )}
+                                    </>
+                                  )}
+                                </div>
+                              </td>
                                                         </tr>
                                                     );
                                                 })}
@@ -1736,8 +1767,303 @@ export function ErpWorkspace(props: Props) {
                             </section>
                         </div>
                     )}
-                </main>
+                        </main>
+      </div>
+
+      {/* Printable Indian GST Tax Invoice / Credit Note Modal */}
+      {previewInvoice && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
+          onClick={() => setPreviewInvoice(null)}
+        >
+          <style>{`
+            @media print {
+              body * {
+                visibility: hidden !important;
+              }
+              #printable-gst-invoice,
+              #printable-gst-invoice * {
+                visibility: visible !important;
+              }
+              #printable-gst-invoice {
+                position: fixed !important;
+                inset: 0 !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                margin: 0 !important;
+                padding: 24px !important;
+                box-shadow: none !important;
+                border: none !important;
+                background: #ffffff !important;
+              }
+              .no-print {
+                display: none !important;
+              }
+            }
+          `}</style>
+
+          <div
+            className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-300 bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="no-print flex items-center justify-between border-b border-slate-200 bg-slate-50 px-6 py-3.5">
+              <div className="flex items-center gap-2">
+                <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-900">
+                  GST DOCUMENT PREVIEW
+                </span>
+                <span className="font-mono text-xs font-semibold text-slate-600">
+                  {previewInvoice.invoiceNumber}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="rounded-lg bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                >
+                  Print / Save PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewInvoice(null)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  Close
+                </button>
+              </div>
             </div>
+
+            <div id="printable-gst-invoice" className="p-8 text-slate-900">
+              <div className="flex items-start justify-between border-b-2 border-slate-900 pb-4">
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-widest text-amber-800">
+                    {previewInvoice.documentType === "CREDIT_NOTE"
+                      ? "GST CREDIT NOTE (SECTION 34)"
+                      : "TAX INVOICE (RULE 46 CGST RULES)"}
+                  </div>
+                  <h2 className="mt-1 text-xl font-black tracking-tight text-slate-900">
+                    Kavitha Traditional Foods Pvt. Ltd.
+                  </h2>
+                  <p className="mt-0.5 text-xs text-slate-600">
+                    Traditional Snack Manufacturing Division ? Tiruchirappalli, Tamil Nadu
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-4 text-xs">
+                    <span>
+                      <strong>Supplier GSTIN:</strong>{" "}
+                      <span className="font-mono">33AABCK4412M1Z8</span>
+                    </span>
+                    <span>
+                      <strong>Origin State:</strong> Tamil Nadu (Code: 33)
+                    </span>
+                  </div>
+                </div>
+
+                <div className="text-right text-xs">
+                  <div className="rounded border border-slate-300 bg-slate-50 px-3 py-2">
+                    <div className="text-[10px] font-bold uppercase text-slate-500">
+                      Document Number
+                    </div>
+                    <div className="font-mono text-sm font-bold text-slate-900">
+                      {previewInvoice.invoiceNumber}
+                    </div>
+                    <div className="mt-1.5 text-slate-600">
+                      <strong>Date:</strong> {previewInvoice.invoiceDate}
+                    </div>
+                    {previewInvoice.linkedInvoiceNumber && (
+                      <div className="mt-0.5 text-rose-700">
+                        <strong>Orig. Invoice:</strong>{" "}
+                        <span className="font-mono">
+                          {previewInvoice.linkedInvoiceNumber}
+                        </span>
+                      </div>
+                    )}
+                    <div className="mt-0.5 text-slate-600">
+                      <strong>Dispatch:</strong>{" "}
+                      {previewInvoice.dispatchNumber ?? "Pending Dispatch"}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-1 gap-4 rounded-lg border border-slate-300 bg-slate-50/60 p-4 text-xs sm:grid-cols-2">
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Details of Receiver (Billed To)
+                  </div>
+                  <div className="mt-1 text-sm font-bold text-slate-900">
+                    {previewInvoice.customerName}
+                  </div>
+                  <div className="mt-1 text-slate-700">
+                    <strong>Customer GSTIN:</strong>{" "}
+                    <span className="font-mono">
+                      {previewInvoice.customerGstin ?? "Unregistered (B2C)"}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="sm:border-l sm:border-slate-200 sm:pl-4">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Place of Supply & Tax Treatment
+                  </div>
+                  <div className="mt-1 font-semibold text-slate-900">
+                    {previewInvoice.customerStateName} (State Code:{" "}
+                    {previewInvoice.stateCode})
+                  </div>
+                  <div className="mt-1 text-slate-700">
+                    <strong>Supply Type:</strong>{" "}
+                    {previewInvoice.isInterstate
+                      ? "Inter-State Supply (IGST Applicable)"
+                      : "Intra-State Supply (CGST + SGST Applicable)"}
+                  </div>
+                  <div className="mt-0.5 text-slate-600">
+                    <strong>Reverse Charge:</strong> No
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-5 overflow-x-auto">
+                <table className="w-full border-collapse border border-slate-300 text-left text-xs">
+                  <thead className="bg-slate-100 text-[11px] uppercase text-slate-700">
+                    <tr>
+                      <th className="border border-slate-300 px-2.5 py-2">#</th>
+                      <th className="border border-slate-300 px-2.5 py-2">
+                        Description of Goods (SKU)
+                      </th>
+                      <th className="border border-slate-300 px-2.5 py-2">
+                        HSN Code
+                      </th>
+                      <th className="border border-slate-300 px-2.5 py-2 text-right">
+                        Qty (Pkts)
+                      </th>
+                      <th className="border border-slate-300 px-2.5 py-2 text-right">
+                        Rate / Pkt
+                      </th>
+                      <th className="border border-slate-300 px-2.5 py-2 text-right">
+                        Taxable Val
+                      </th>
+                      <th className="border border-slate-300 px-2.5 py-2 text-right">
+                        GST %
+                      </th>
+                      <th className="border border-slate-300 px-2.5 py-2 text-right">
+                        CGST
+                      </th>
+                      <th className="border border-slate-300 px-2.5 py-2 text-right">
+                        SGST
+                      </th>
+                      <th className="border border-slate-300 px-2.5 py-2 text-right">
+                        IGST
+                      </th>
+                      <th className="border border-slate-300 px-2.5 py-2 text-right">
+                        Line Total
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {previewInvoice.lines.map((line, index) => (
+                      <tr key={line.id}>
+                        <td className="border border-slate-300 px-2.5 py-2">
+                          {index + 1}
+                        </td>
+                        <td className="border border-slate-300 px-2.5 py-2">
+                          <div className="font-semibold text-slate-900">
+                            {line.itemName}
+                          </div>
+                          <div className="font-mono text-[10px] text-slate-500">
+                            {line.skuCode}
+                          </div>
+                        </td>
+                        <td className="border border-slate-300 px-2.5 py-2 font-mono">
+                          {line.hsnCode}
+                        </td>
+                        <td className="border border-slate-300 px-2.5 py-2 text-right font-semibold">
+                          {line.qtyPackets}
+                        </td>
+                        <td className="border border-slate-300 px-2.5 py-2 text-right">
+                          {line.unitPriceFormatted}
+                        </td>
+                        <td className="border border-slate-300 px-2.5 py-2 text-right">
+                          {line.taxableFormatted}
+                        </td>
+                        <td className="border border-slate-300 px-2.5 py-2 text-right">
+                          {line.gstRatePct}
+                        </td>
+                        <td className="border border-slate-300 px-2.5 py-2 text-right">
+                          {line.cgstFormatted}
+                        </td>
+                        <td className="border border-slate-300 px-2.5 py-2 text-right">
+                          {line.sgstFormatted}
+                        </td>
+                        <td className="border border-slate-300 px-2.5 py-2 text-right">
+                          {line.igstFormatted}
+                        </td>
+                        <td className="border border-slate-300 px-2.5 py-2 text-right font-bold">
+                          {line.lineTotalFormatted}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2">
+                <div className="flex flex-col justify-between text-xs text-slate-600">
+                  <div>
+                    <div className="font-bold text-slate-800">
+                      Declaration & Audit Verification
+                    </div>
+                    <p className="mt-1 leading-relaxed">
+                      Certified that the particulars given above are true and correct, and the amount indicated represents the price actually charged.
+                    </p>
+                  </div>
+                  <div className="mt-6 border-t border-slate-300 pt-2">
+                    <div className="font-bold text-slate-900">
+                      For Kavitha Traditional Foods Pvt. Ltd.
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Authorized Signatory ? Ledger Record #{previewInvoice.id}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-slate-300 bg-slate-50 p-4 text-xs">
+                  <div className="flex justify-between py-1">
+                    <span className="text-slate-600">Total Taxable Value</span>
+                    <span className="font-semibold">
+                      {previewInvoice.taxableFormatted}
+                    </span>
+                  </div>
+                  <div className="flex justify-between py-1">
+                    <span className="text-slate-600">Add: CGST (Intra-State)</span>
+                    <span className="font-semibold">
+                      {previewInvoice.cgstFormatted}
+                    </span>
+                  </div>
+                  <div className="flex justify-between py-1">
+                    <span className="text-slate-600">Add: SGST (Intra-State)</span>
+                    <span className="font-semibold">
+                      {previewInvoice.sgstFormatted}
+                    </span>
+                  </div>
+                  <div className="flex justify-between py-1">
+                    <span className="text-slate-600">Add: IGST (Inter-State)</span>
+                    <span className="font-semibold">
+                      {previewInvoice.igstFormatted}
+                    </span>
+                  </div>
+                  <div className="mt-2 flex justify-between border-t-2 border-slate-900 pt-2 text-sm font-black text-slate-900">
+                    <span>
+                      {previewInvoice.documentType === "CREDIT_NOTE"
+                        ? "Total Credit Note Value"
+                        : "Grand Total (Incl. GST)"}
+                    </span>
+                    <span>{previewInvoice.grandTotalFormatted}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
-    );
+      )}
+    </div>
+  );
 }

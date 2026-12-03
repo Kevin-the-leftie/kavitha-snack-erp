@@ -53,7 +53,12 @@ export async function getExecutiveDashboardSummary() {
     const [invoices, dispatchLedger, wastageLedger, stockSummaries, recentRuns, auditLogs] =
         await Promise.all([prisma.invoice.findMany({
             where: { status: "POSTED" },
-            include: { customer: true, dispatches: true, lines: true },
+            include: {
+          customer: true,
+          dispatches: true,
+          linkedInvoice: true,
+          lines: { include: { finishedItem: true } },
+        },
             orderBy: { createdAt: "desc" },
         }),
             prisma.stockLedger.aggregate({
