@@ -12,6 +12,69 @@ import {
     submitOrderAction,
 } from "@/app/actions";
 
+function SkuBadge({ skuCode = "", name }: { skuCode?: string; name: string }) {
+  const key = `${skuCode} ${name}`.toLowerCase();
+  if (key.includes("murukku") || key.includes("mur")) {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
+        <svg className="h-3.5 w-3.5 shrink-0 text-amber-600" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <path d="M10 10c0-1.1.9-2 2-2s2 .9 2 2-.9 3-3 3-4-1.8-4-4 .9-5 5-5 6 2.7 6 6-2.7 7-7 7-8-3.6-8-8" strokeLinecap="round" />
+        </svg>
+        <span>{name}</span>
+      </span>
+    );
+  }
+  if (key.includes("banana") || key.includes("ban") || key.includes("chip")) {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-yellow-300 bg-yellow-50 px-2.5 py-0.5 text-xs font-semibold text-yellow-900">
+        <svg className="h-3.5 w-3.5 shrink-0 text-yellow-600" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <ellipse cx="9" cy="10" rx="5.5" ry="4" transform="rotate(-20 9 10)" />
+          <ellipse cx="12" cy="11" rx="4.5" ry="3.2" transform="rotate(15 12 11)" />
+        </svg>
+        <span>{name}</span>
+      </span>
+    );
+  }
+  if (key.includes("mixture") || key.includes("mix") || key.includes("sev")) {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-300 bg-orange-50 px-2.5 py-0.5 text-xs font-semibold text-orange-900">
+        <svg className="h-3.5 w-3.5 shrink-0 text-orange-600" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <path d="M4 10h12l-1.5 5h-9L4 10Z" />
+          <circle cx="7.5" cy="7.5" r="1" fill="currentColor" /><circle cx="10.5" cy="6.5" r="1" fill="currentColor" /><circle cx="13" cy="7.8" r="1" fill="currentColor" />
+        </svg>
+        <span>{name}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-800">
+      <svg className="h-3.5 w-3.5 shrink-0 text-slate-500" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7">
+        <rect x="5" y="3" width="10" height="14" rx="2" /><path d="M5 7h10M8 11h4" />
+      </svg>
+      <span>{name}</span>
+    </span>
+  );
+}
+
+function ShelfCapacityBar({ closing, reorder, uom = "", isLow = false }: { closing: string | number; reorder?: string | number; uom?: string; isLow?: boolean }) {
+  const cur = Number(String(closing).replace(/[^0-9.-]/g, "")) || 0;
+  const min = Number(String(reorder ?? 0).replace(/[^0-9.-]/g, "")) || 0;
+  const cap = Math.max(min * 2.5, cur * 1.25, 100);
+  const pct = Math.min(100, Math.max(4, Math.round((cur / cap) * 100)));
+  const barColor = isLow || pct <= 25 ? "bg-rose-500" : pct <= 55 ? "bg-amber-500" : "bg-emerald-500";
+  return (
+    <div className="min-w-[116px]">
+      <div className="mb-1 flex items-center justify-between text-[10px] font-medium text-slate-500">
+        <span>Shelf {pct}%</span>
+        <span>{cur} {uom}</span>
+      </div>
+      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200/80">
+        <div className={`h-full rounded-full transition-all ${barColor}`} style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
 export interface SerializedUser {
     id: string;
     fullName: string;
@@ -359,7 +422,7 @@ export function ErpWorkspace(props: Props) {
         ];
 
     return (
-        <div className="min-h-screen bg-slate-50 text-slate-900">
+        <div className="min-h-screen bg-[#fdfbf7] text-slate-900" style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22120%22%20height%3D%22120%22%20viewBox%3D%220%200%20120%20120%22%20fill%3D%22none%22%20stroke%3D%22%23b45309%22%20stroke-width%3D%221.2%22%20stroke-opacity%3D%220.07%22%3E%3Crect%20x%3D%2214%22%20y%3D%2218%22%20width%3D%2228%22%20height%3D%2236%22%20rx%3D%224%22%2F%3E%3Cpath%20d%3D%22M20%2018v-4a8%208%200%200%201%2016%200v4%22%2F%3E%3Cpath%20d%3D%22M18%2032h20M22%2042h12%22%2F%3E%3Cpath%20d%3D%22M72%2024h32l-4%2022H76l-4-22Z%22%2F%3E%3Ccircle%20cx%3D%2280%22%20cy%3D%2252%22%20r%3D%223%22%2F%3E%3Ccircle%20cx%3D%2296%22%20cy%3D%2252%22%20r%3D%223%22%2F%3E%3Cpath%20d%3D%22M68%2020h6l2%204%22%2F%3E%3Crect%20x%3D%2218%22%20y%3D%2276%22%20width%3D%2234%22%20height%3D%2226%22%20rx%3D%223%22%2F%3E%3Cpath%20d%3D%22M18%2085h34M26%2076v26M42%2076v26%22%2F%3E%3Cpath%20d%3D%22M78%2074h22v28H78z%22%2F%3E%3Cpath%20d%3D%22M83%2080h12M83%2086h8M83%2094h12%22%2F%3E%3C%2Fsvg%3E")` }}>
             {/* Top Governance & Role Bar */}
             <header className="sticky top-0 z-20 border-b border-slate-200 bg-white px-4 py-3.5 shadow-xs lg:px-6">
                 <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3">
@@ -684,7 +747,7 @@ export function ErpWorkspace(props: Props) {
                                                 {props.stocks.map((item) => (
                                                     <tr key={item.id}>
                                                         <td className="py-2 pr-3 font-medium">
-                                                            {item.name}
+                                                            <SkuBadge skuCode={item.skuCode} name={item.name} />
                                                         </td>
                                                         <td className="py-2 pr-3 font-semibold">
                                                             {item.closingDisplay} {item.displayUom}
@@ -693,7 +756,7 @@ export function ErpWorkspace(props: Props) {
                                                             {item.weightedAvgCostFormatted}
                                                         </td>
                                                         <td className="py-2">
-                                                            {item.isLowStock ? (
+                                                            <div className="space-y-1.5"><ShelfCapacityBar closing={item.closingDisplay} reorder={(item as unknown as { reorderLevel?: string | number }).reorderLevel} uom={item.displayUom} isLow={item.isLowStock} />{item.isLowStock ? (
                                                                 <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700">
                                                                     LOW
                                                                 </span>
@@ -701,7 +764,7 @@ export function ErpWorkspace(props: Props) {
                                                                 <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
                                                                     OK
                                                                 </span>
-                                                            )}
+                                                            )}</div>
                                                         </td>
                                                     </tr>
                                                 ))}
@@ -1666,7 +1729,7 @@ export function ErpWorkspace(props: Props) {
                                                         {item.skuCode}
                                                     </td>
                                                     <td className="py-2.5 pr-4 font-medium">
-                                                        {item.name}
+                                                        <SkuBadge skuCode={item.skuCode} name={item.name} />
                                                     </td>
                                                     <td className="py-2.5 pr-4 text-xs text-slate-500">
                                                         {item.itemType}
@@ -1679,7 +1742,7 @@ export function ErpWorkspace(props: Props) {
                                                         {item.weightedAvgCostFormatted}
                                                     </td>
                                                     <td className="py-2.5">
-                                                        {item.isLowStock ? (
+                                                        <div className="space-y-1.5"><ShelfCapacityBar closing={item.closingDisplay} reorder={(item as unknown as { reorderLevel?: string | number }).reorderLevel} uom={item.displayUom} isLow={item.isLowStock} />{item.isLowStock ? (
                                                             <span className="rounded bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700">
                                                                 LOW STOCK
                                                             </span>
@@ -1687,7 +1750,7 @@ export function ErpWorkspace(props: Props) {
                                                             <span className="rounded bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700">
                                                                 HEALTHY
                                                             </span>
-                                                        )}
+                                                        )}</div>
                                                     </td>
                                                 </tr>
                                             ))}
