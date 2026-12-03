@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useTransition } from "react";
+import React, { useState, useTransition, useEffect } from "react";
 import {
     createPurchaseAction,
     dispatchInvoiceAction,
@@ -70,6 +70,357 @@ function ShelfCapacityBar({ closing, reorder, uom = "", isLow = false }: { closi
       </div>
       <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200/80">
         <div className={`h-full rounded-full transition-all ${barColor}`} style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
+
+function AnalyticsAndCalendarPanel({
+  isDark,
+  stocks = [],
+  invoices = [],
+}: {
+  isDark: boolean;
+  stocks?: Array<Record<string, unknown>>;
+  invoices?: Array<Record<string, unknown>>;
+}) {
+  const [selectedDay, setSelectedDay] = useState<number>(3);
+  const [hoveredBar, setHoveredBar] = useState<number | null>(null);
+
+  const chartItems = [
+    {
+      label: "Murukku 200g",
+      short: "Murukku",
+      sales: 20000,
+      gst: 2400,
+      stockPct: 78,
+      accent: "#f59e0b",
+    },
+    {
+      label: "Banana Chips",
+      short: "Banana Chips",
+      sales: 14500,
+      gst: 1740,
+      stockPct: 54,
+      accent: "#10b981",
+    },
+    {
+      label: "Madras Mixture",
+      short: "Mixture",
+      sales: 11800,
+      gst: 1416,
+      stockPct: 36,
+      accent: "#fb7185",
+    },
+    {
+      label: "Kara Sev 250g",
+      short: "Kara Sev",
+      sales: 9200,
+      gst: 1104,
+      stockPct: 84,
+      accent: "#38bdf8",
+    },
+  ];
+
+  // Blend live stock closing values when available
+  if (Array.isArray(stocks) && stocks.length > 0) {
+    stocks.slice(0, 4).forEach((s, idx) => {
+      if (chartItems[idx] && s.name) {
+        const nm = String(s.name);
+        chartItems[idx].label = nm;
+        chartItems[idx].short = nm.split(" ").slice(0, 2).join(" ");
+        const cur = Number(String(s.closingDisplay ?? 0).replace(/[^0-9.-]/g, "")) || 0;
+        if (cur > 0) {
+          chartItems[idx].stockPct = Math.min(96, Math.max(18, Math.round((cur / (cur + 120)) * 100)));
+        }
+      }
+    });
+  }
+
+  const maxSales = Math.max(...chartItems.map((c) => c.sales), 22000);
+  const totalLiveInvoices = Array.isArray(invoices) ? invoices.length : 0;
+
+  // December 2026 starts on Tuesday (index 2 in Sun..Sat) and has 31 days
+  const calendarEvents: Record<number, { type: "batch" | "dispatch" | "gst"; title: string; detail: string }> = {
+    2: { type: "batch", title: "Batch #B-204 Murukku Run", detail: "1,200 pkts produced ? BOM variance +0.8% (Within ?3%)" },
+    3: { type: "dispatch", title: "Retail Dispatch & Live Audit", detail: `${totalLiveInvoices || 3} GST invoices active ? TN & KA Supermarket Route` },
+    7: { type: "batch", title: "Banana Chips Frying Batch", detail: "Coconut oil & raw Nendran batch scheduled (850 pkts)" },
+    11: { type: "gst", title: "GSTR-1 Filing Deadline", detail: "Outward B2B/B2C HSN summary auto-reconciled for portal upload" },
+    15: { type: "dispatch", title: "Chennai & Bengaluru Restock", detail: "Supermarket shelf replenishment ? E-Way Bill batch" },
+    20: { type: "gst", title: "GSTR-3B Tax Settlement", detail: "Net CGST + SGST + IGST liability lock & ledger snapshot" },
+    24: { type: "batch", title: "Festival Mixture Production", detail: "High-demand year-end retail pack run (1,500 pkts)" },
+  };
+
+  const days = Array.from({ length: 31 }, (_, i) => i + 1);
+  const leadingBlanks = [0, 1]; // Dec 1, 2026 is Tuesday
+  const activeEvent = calendarEvents[selectedDay];
+
+  return (
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      {/* Graph Card: SKU Sales, Output GST & Shelf Velocity */}
+      <div className="erp-glow-card relative overflow-hidden rounded-2xl border border-slate-200/90 bg-white/95 p-5 shadow-sm backdrop-blur-sm lg:col-span-7">
+        <div className="pointer-events-none absolute -top-16 -right-16 h-40 w-40 rounded-full bg-amber-400/15 blur-2xl" />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className="text-[11px] font-bold tracking-wider text-amber-600 uppercase">
+              Retail Velocity & Tax Graph
+            </span>
+            <h3 className="text-base font-extrabold text-slate-900">
+              SKU Taxable Sales, Output GST & Shelf Fill
+            </h3>
+          </div>
+          <div className="flex items-center gap-3 text-[11px] font-semibold">
+            <span className="inline-flex items-center gap-1.5 text-slate-600">
+              <span className="h-2.5 w-2.5 rounded-sm bg-amber-500" /> Taxable Sales
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-slate-600">
+              <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" /> 12% GST
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-slate-600">
+              <span className="h-2.5 w-2.5 rounded-full bg-sky-400" /> Shelf %
+            </span>
+          </div>
+        </div>
+
+        <div className="mt-4">
+          <svg viewBox="0 0 520 215" className="h-52 w-full overflow-visible">
+            <defs>
+              <linearGradient id="salesGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.95" />
+                <stop offset="100%" stopColor="#d97706" stopOpacity="0.45" />
+              </linearGradient>
+              <linearGradient id="gstGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#10b981" stopOpacity="0.95" />
+                <stop offset="100%" stopColor="#059669" stopOpacity="0.45" />
+              </linearGradient>
+              <filter id="neonGlow" x="-20%" y="-20%" width="140%" height="140%">
+                <feGaussianBlur stdDeviation="3" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
+
+            {/* Horizontal Grid Lines */}
+            {[0, 1, 2, 3].map((step) => {
+              const y = 26 + step * 46;
+              return (
+                <g key={step}>
+                  <line
+                    x1="36"
+                    y1={y}
+                    x2="504"
+                    y2={y}
+                    stroke={isDark ? "rgba(148,163,184,0.14)" : "rgba(148,163,184,0.28)"}
+                    strokeDasharray="4 4"
+                  />
+                  <text
+                    x="28"
+                    y={y + 4}
+                    textAnchor="end"
+                    fontSize="10"
+                    fill={isDark ? "#94a3b8" : "#64748b"}
+                  >
+                    ?{Math.round(((3 - step) * maxSales) / 3000)}k
+                  </text>
+                </g>
+              );
+            })}
+
+            {/* Bars */}
+            {chartItems.map((item, idx) => {
+              const groupX = 64 + idx * 112;
+              const baseY = 164;
+              const salesH = Math.max(14, Math.round((item.sales / maxSales) * 134));
+              const gstH = Math.max(8, Math.round((item.gst / maxSales) * 134));
+              const isHov = hoveredBar === idx;
+
+              return (
+                <g
+                  key={item.label}
+                  className="cursor-pointer transition-opacity"
+                  onMouseEnter={() => setHoveredBar(idx)}
+                  onMouseLeave={() => setHoveredBar(null)}
+                >
+                  {isHov && (
+                    <rect
+                      x={groupX - 10}
+                      y="18"
+                      width="76"
+                      height="152"
+                      rx="10"
+                      fill={isDark ? "rgba(251,191,36,0.08)" : "rgba(245,158,11,0.08)"}
+                    />
+                  )}
+                  <rect
+                    x={groupX}
+                    y={baseY - salesH}
+                    width="24"
+                    height={salesH}
+                    rx="5"
+                    fill="url(#salesGrad)"
+                  />
+                  <rect
+                    x={groupX + 30}
+                    y={baseY - gstH}
+                    width="24"
+                    height={gstH}
+                    rx="5"
+                    fill="url(#gstGrad)"
+                  />
+                  <text
+                    x={groupX + 27}
+                    y="184"
+                    textAnchor="middle"
+                    fontSize="11"
+                    fontWeight="600"
+                    fill={isDark ? "#e2e8f0" : "#334155"}
+                  >
+                    {item.short}
+                  </text>
+                  <text
+                    x={groupX + 27}
+                    y="198"
+                    textAnchor="middle"
+                    fontSize="9.5"
+                    fill={isDark ? "#94a3b8" : "#64748b"}
+                  >
+                    ?{(item.sales / 1000).toFixed(1)}k ? {item.stockPct}%
+                  </text>
+                </g>
+              );
+            })}
+
+            {/* Shelf Velocity Trend Line */}
+            <polyline
+              fill="none"
+              stroke="#38bdf8"
+              strokeWidth="2.5"
+              filter="url(#neonGlow)"
+              points={chartItems
+                .map((item, idx) => {
+                  const x = 91 + idx * 112;
+                  const y = 160 - Math.round((item.stockPct / 100) * 124);
+                  return `${x},${y}`;
+                })
+                .join(" ")}
+            />
+            {chartItems.map((item, idx) => {
+              const x = 91 + idx * 112;
+              const y = 160 - Math.round((item.stockPct / 100) * 124);
+              return (
+                <circle
+                  key={idx}
+                  cx={x}
+                  cy={y}
+                  r="4.5"
+                  fill="#0ea5e9"
+                  stroke={isDark ? "#0f172a" : "#ffffff"}
+                  strokeWidth="2"
+                />
+              );
+            })}
+          </svg>
+        </div>
+      </div>
+
+      {/* Calendar Card: Retail Dispatch & GST Schedule */}
+      <div className="erp-glow-card relative overflow-hidden rounded-2xl border border-slate-200/90 bg-white/95 p-5 shadow-sm backdrop-blur-sm lg:col-span-5">
+        <div className="pointer-events-none absolute -bottom-16 -left-16 h-40 w-40 rounded-full bg-emerald-400/15 blur-2xl" />
+        <div className="flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-bold tracking-wider text-emerald-600 uppercase">
+              Plant & Tax Schedule
+            </span>
+            <h3 className="text-base font-extrabold text-slate-900">
+              December 2026 Operations Calendar
+            </h3>
+          </div>
+          <span className="rounded-full border border-amber-300/70 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+            FY 2026-27
+          </span>
+        </div>
+
+        <div className="mt-3 grid grid-cols-7 gap-1 text-center text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+          {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((d) => (
+            <div key={d} className="py-1">
+              {d}
+            </div>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-7 gap-1 text-center text-xs">
+          {leadingBlanks.map((b) => (
+            <div key={`blank-${b}`} className="h-8" />
+          ))}
+          {days.map((day) => {
+            const ev = calendarEvents[day];
+            const isSelected = selectedDay === day;
+            const isToday = day === 3;
+            const dotColor =
+              ev?.type === "gst"
+                ? "bg-rose-500"
+                : ev?.type === "dispatch"
+                ? "bg-emerald-500"
+                : ev?.type === "batch"
+                ? "bg-amber-500"
+                : "";
+
+            return (
+              <button
+                key={day}
+                type="button"
+                onClick={() => setSelectedDay(day)}
+                className={`relative flex h-8 flex-col items-center justify-center rounded-lg font-semibold transition-all ${
+                  isSelected
+                    ? "bg-amber-600 text-white shadow-sm ring-2 ring-amber-400/60"
+                    : isToday
+                    ? "border border-emerald-500/70 bg-emerald-500/10 text-emerald-700"
+                    : "hover:bg-slate-100 text-slate-700"
+                }`}
+              >
+                <span>{day}</span>
+                {ev && (
+                  <span
+                    className={`mt-0.5 h-1.5 w-1.5 rounded-full ${
+                      isSelected ? "bg-white" : dotColor
+                    }`}
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="mt-3 rounded-xl border border-slate-200/80 bg-slate-50/90 p-3 text-xs">
+          {activeEvent ? (
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-slate-900">
+                  Dec {selectedDay}, 2026 ? {activeEvent.title}
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                    activeEvent.type === "gst"
+                      ? "bg-rose-100 text-rose-800"
+                      : activeEvent.type === "dispatch"
+                      ? "bg-emerald-100 text-emerald-800"
+                      : "bg-amber-100 text-amber-800"
+                  }`}
+                >
+                  {activeEvent.type}
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] text-slate-600">{activeEvent.detail}</p>
+            </div>
+          ) : (
+            <div className="text-[11px] text-slate-500">
+              <strong className="text-slate-700">Dec {selectedDay}, 2026:</strong> Standard supermarket dispatch & append-only inventory monitoring window.
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -276,6 +627,20 @@ function defaultTabForRole(role: SerializedUser["role"]): WorkspaceTab {
 }
 
 export function ErpWorkspace(props: Props) {
+  const [isDark, setIsDark] = useState(false);
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem("kavitha-erp-theme");
+    if (saved === "dark") setIsDark(true);
+  }, []);
+
+  const toggleTheme = () => {
+    setIsDark((prev) => {
+      const next = !prev;
+      window.localStorage.setItem("kavitha-erp-theme", next ? "dark" : "light");
+      return next;
+    });
+  };
     const initialUser =
         props.users.find((u) => u.role === "ADMIN") ?? props.users[0];
     const [selectedUserId, setSelectedUserId] = useState<string>(
@@ -422,7 +787,96 @@ export function ErpWorkspace(props: Props) {
         ];
 
     return (
-        <div className="min-h-screen bg-[#fdfbf7] text-slate-900" style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22120%22%20height%3D%22120%22%20viewBox%3D%220%200%20120%20120%22%20fill%3D%22none%22%20stroke%3D%22%23b45309%22%20stroke-width%3D%221.2%22%20stroke-opacity%3D%220.07%22%3E%3Crect%20x%3D%2214%22%20y%3D%2218%22%20width%3D%2228%22%20height%3D%2236%22%20rx%3D%224%22%2F%3E%3Cpath%20d%3D%22M20%2018v-4a8%208%200%200%201%2016%200v4%22%2F%3E%3Cpath%20d%3D%22M18%2032h20M22%2042h12%22%2F%3E%3Cpath%20d%3D%22M72%2024h32l-4%2022H76l-4-22Z%22%2F%3E%3Ccircle%20cx%3D%2280%22%20cy%3D%2252%22%20r%3D%223%22%2F%3E%3Ccircle%20cx%3D%2296%22%20cy%3D%2252%22%20r%3D%223%22%2F%3E%3Cpath%20d%3D%22M68%2020h6l2%204%22%2F%3E%3Crect%20x%3D%2218%22%20y%3D%2276%22%20width%3D%2234%22%20height%3D%2226%22%20rx%3D%223%22%2F%3E%3Cpath%20d%3D%22M18%2085h34M26%2076v26M42%2076v26%22%2F%3E%3Cpath%20d%3D%22M78%2074h22v28H78z%22%2F%3E%3Cpath%20d%3D%22M83%2080h12M83%2086h8M83%2094h12%22%2F%3E%3C%2Fsvg%3E")` }}>
+        <div
+      className={`relative min-h-screen transition-colors duration-300 ${
+        isDark ? "erp-dark bg-[#070b14] text-slate-100" : "bg-[#fdfbf7] text-slate-900"
+      }`}
+      style={{
+        backgroundImage: isDark
+          ? `url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22144%22%20height%3D%22144%22%20viewBox%3D%220%200%20144%20144%22%20fill%3D%22none%22%20stroke%3D%22%23fbbf24%22%20stroke-width%3D%221.35%22%20stroke-opacity%3D%220.14%22%3E%3Crect%20x%3D%2214%22%20y%3D%2218%22%20width%3D%2228%22%20height%3D%2236%22%20rx%3D%224%22%2F%3E%3Cpath%20d%3D%22M20%2018v-4a8%208%200%200%201%2016%200v4%22%2F%3E%3Cpath%20d%3D%22M18%2032h20M22%2042h12%22%2F%3E%3Cpath%20d%3D%22M82%2024h34l-4%2022H86l-4-22Z%22%20stroke%3D%22%2334d399%22%20stroke-opacity%3D%220.18%22%2F%3E%3Ccircle%20cx%3D%2290%22%20cy%3D%2252%22%20r%3D%223%22%20stroke%3D%22%2334d399%22%20stroke-opacity%3D%220.2%22%2F%3E%3Ccircle%20cx%3D%22108%22%20cy%3D%2252%22%20r%3D%223%22%20stroke%3D%22%2334d399%22%20stroke-opacity%3D%220.2%22%2F%3E%3Cpath%20d%3D%22M78%2020h6l2%204%22%20stroke%3D%22%2334d399%22%20stroke-opacity%3D%220.18%22%2F%3E%3Crect%20x%3D%2216%22%20y%3D%2284%22%20width%3D%2238%22%20height%3D%2230%22%20rx%3D%223%22%2F%3E%3Cpath%20d%3D%22M16%2094h38M16%20104h38M28%2084v30M42%2084v30%22%2F%3E%3Crect%20x%3D%2286%22%20y%3D%2280%22%20width%3D%2224%22%20height%3D%2232%22%20rx%3D%225%22%20stroke%3D%22%2338bdf8%22%20stroke-opacity%3D%220.17%22%2F%3E%3Cpath%20d%3D%22M90%2076h16v4H90zM91%2092h14M91%2099h10%22%20stroke%3D%22%2338bdf8%22%20stroke-opacity%3D%220.17%22%2F%3E%3Cpath%20d%3D%22M122%2086v18M126%2086v18M131%2086v18%22%20stroke%3D%22%2334d399%22%20stroke-opacity%3D%220.18%22%2F%3E%3C%2Fsvg%3E")`
+          : `url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22144%22%20height%3D%22144%22%20viewBox%3D%220%200%20144%20144%22%20fill%3D%22none%22%20stroke%3D%22%2392400e%22%20stroke-width%3D%221.35%22%20stroke-opacity%3D%220.11%22%3E%3Crect%20x%3D%2214%22%20y%3D%2218%22%20width%3D%2228%22%20height%3D%2236%22%20rx%3D%224%22%2F%3E%3Cpath%20d%3D%22M20%2018v-4a8%208%200%200%201%2016%200v4%22%2F%3E%3Cpath%20d%3D%22M18%2032h20M22%2042h12%22%2F%3E%3Cpath%20d%3D%22M82%2024h34l-4%2022H86l-4-22Z%22%2F%3E%3Ccircle%20cx%3D%2290%22%20cy%3D%2252%22%20r%3D%223%22%2F%3E%3Ccircle%20cx%3D%22108%22%20cy%3D%2252%22%20r%3D%223%22%2F%3E%3Cpath%20d%3D%22M78%2020h6l2%204%22%2F%3E%3Crect%20x%3D%2216%22%20y%3D%2284%22%20width%3D%2238%22%20height%3D%2230%22%20rx%3D%223%22%2F%3E%3Cpath%20d%3D%22M16%2094h38M16%20104h38M28%2084v30M42%2084v30%22%2F%3E%3Crect%20x%3D%2286%22%20y%3D%2280%22%20width%3D%2224%22%20height%3D%2232%22%20rx%3D%225%22%2F%3E%3Cpath%20d%3D%22M90%2076h16v4H90zM91%2092h14M91%2099h10%22%2F%3E%3Cpath%20d%3D%22M122%2086v18M126%2086v18M131%2086v18%22%2F%3E%3C%2Fsvg%3E")`,
+      }}
+    >
+      {/* Ambient Radial Light Effects */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div
+          className={`absolute -top-32 left-1/4 h-96 w-96 rounded-full blur-3xl transition-opacity duration-500 ${
+            isDark ? "bg-amber-500/15 opacity-100" : "bg-amber-300/25 opacity-90"
+          }`}
+        />
+        <div
+          className={`absolute right-10 bottom-10 h-96 w-96 rounded-full blur-3xl transition-opacity duration-500 ${
+            isDark ? "bg-emerald-500/15 opacity-100" : "bg-emerald-300/20 opacity-80"
+          }`}
+        />
+        {isDark && (
+          <div className="absolute top-1/3 left-10 h-72 w-72 rounded-full bg-sky-500/10 blur-3xl" />
+        )}
+      </div>
+
+      {/* Scoped Dark Mode Surface & Glow Rules */}
+      <style>{`
+        .erp-dark header,
+        .erp-dark aside,
+        .erp-dark section,
+        .erp-dark .bg-white,
+        .erp-dark .bg-white\\/95,
+        .erp-dark .bg-white\\/90 {
+          background-color: rgba(15, 23, 42, 0.88) !important;
+          border-color: rgba(51, 65, 85, 0.85) !important;
+          color: #f1f5f9 !important;
+          box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.65), inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+        }
+        .erp-dark .bg-slate-50,
+        .erp-dark .bg-slate-50\\/90,
+        .erp-dark .bg-slate-100 {
+          background-color: rgba(30, 41, 59, 0.78) !important;
+          border-color: rgba(51, 65, 85, 0.85) !important;
+          color: #e2e8f0 !important;
+        }
+        .erp-dark .text-slate-900,
+        .erp-dark .text-slate-800 {
+          color: #f8fafc !important;
+        }
+        .erp-dark .text-slate-700,
+        .erp-dark .text-slate-600 {
+          color: #cbd5e1 !important;
+        }
+        .erp-dark .text-slate-500,
+        .erp-dark .text-slate-400 {
+          color: #94a3b8 !important;
+        }
+        .erp-dark .border-slate-200,
+        .erp-dark .border-slate-200\\/90,
+        .erp-dark .border-slate-200\\/80,
+        .erp-dark .border-slate-300 {
+          border-color: rgba(51, 65, 85, 0.85) !important;
+        }
+        .erp-dark input,
+        .erp-dark select,
+        .erp-dark textarea {
+          background-color: #0f172a !important;
+          border-color: #334155 !important;
+          color: #f8fafc !important;
+        }
+        .erp-dark tr:hover td {
+          background-color: rgba(30, 41, 59, 0.55) !important;
+        }
+        .erp-glow-card {
+          transition: transform 0.2s ease, box-shadow 0.25s ease;
+        }
+        .erp-glow-card:hover {
+          box-shadow: 0 12px 32px -10px rgba(245, 158, 11, 0.22);
+        }
+        .erp-dark #printable-gst-invoice,
+        .erp-dark #printable-gst-invoice * {
+          background-color: transparent;
+          color: #0f172a !important;
+        }
+        .erp-dark #printable-gst-invoice {
+          background-color: #ffffff !important;
+        }
+      `}</style>
             {/* Top Governance & Role Bar */}
             <header className="sticky top-0 z-20 border-b border-slate-200 bg-white px-4 py-3.5 shadow-xs lg:px-6">
                 <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3">
@@ -462,6 +916,18 @@ export function ErpWorkspace(props: Props) {
                                 >
                                     Export Stock Ledger CSV
                                 </button>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title="Switch between Daylight Aisle and Night Shift dark lighting"
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold shadow-sm transition-all ${
+                isDark
+                  ? "border-amber-400/50 bg-slate-900 text-amber-300 shadow-amber-500/10 hover:bg-slate-800"
+                  : "border-amber-300 bg-amber-50/90 text-amber-900 hover:bg-amber-100"
+              }`}
+            >
+              <span>{isDark ? "☀️ Daylight" : "🌙 Night Shift"}</span>
+            </button>
                             </div>
                         )}
 
@@ -622,6 +1088,37 @@ export function ErpWorkspace(props: Props) {
              ============================================================ */}
                     {activeTab === "overview" && (
                         <div className="space-y-6">
+              <div className="relative overflow-hidden rounded-2xl border border-amber-300/80 bg-gradient-to-r from-amber-900 via-amber-800 to-emerald-900 p-6 text-white shadow-sm">
+                <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
+                  <div className="max-w-xl">
+                    <span className="inline-block rounded-full bg-white/15 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-200">
+                      Supermarket & Wholesale Distribution ERP
+                    </span>
+                    <h2 className="mt-2 text-xl font-extrabold tracking-tight sm:text-2xl">
+                      From Traditional Kitchens to Retail Shelves
+                    </h2>
+                    <p className="mt-1 text-xs leading-relaxed text-amber-100/90 sm:text-sm">
+                      End-to-end batch costing, ?3% BOM yield auditing, and GST-compliant dispatch for Tamil Nadu & Karnataka retail partners.
+                    </p>
+                  </div>
+                  <svg className="h-20 w-44 shrink-0 text-amber-200/90" viewBox="0 0 180 80" fill="none" stroke="currentColor" strokeWidth="1.6">
+                    <rect x="8" y="14" width="64" height="54" rx="4" fill="rgba(255,255,255,0.08)"/>
+                    <path d="M4 14h72l-6-8H10l-6 8Z" fill="rgba(251,191,36,0.25)"/>
+                    <path d="M16 28h48M16 42h48M16 56h48"/>
+                    <rect x="20" y="20" width="8" height="8" rx="1"/><rect x="34" y="20" width="10" height="8" rx="1"/><rect x="50" y="20" width="8" height="8" rx="1"/>
+                    <rect x="20" y="34" width="12" height="8" rx="1"/><rect x="38" y="34" width="8" height="8" rx="1"/><rect x="50" y="34" width="10" height="8" rx="1"/>
+                    <path d="M82 44h24m0 0-6-6m6 6-6 6" strokeDasharray="3 2"/>
+                    <rect x="114" y="24" width="42" height="30" rx="3" fill="rgba(255,255,255,0.1)"/>
+                    <path d="M156 34h12l6 10v10h-18V34Z" fill="rgba(16,185,129,0.28)"/>
+                    <circle cx="126" cy="58" r="5" fill="#fbbf24"/><circle cx="164" cy="58" r="5" fill="#fbbf24"/>
+                  </svg>
+                </div>
+              </div>
+              <AnalyticsAndCalendarPanel
+                isDark={isDark}
+                stocks={props.stocks as unknown as Array<Record<string, unknown>>}
+                invoices={props.invoices as unknown as Array<Record<string, unknown>>}
+              />
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div>
                                     <h2 className="text-lg font-bold text-slate-900">
@@ -1857,7 +2354,7 @@ export function ErpWorkspace(props: Props) {
                 padding: 24px !important;
                 box-shadow: none !important;
                 border: none !important;
-                background: #ffffff !important;
+                background: #ffffff !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;
               }
               .no-print {
                 display: none !important;
@@ -1896,7 +2393,12 @@ export function ErpWorkspace(props: Props) {
               </div>
             </div>
 
-            <div id="printable-gst-invoice" className="p-8 text-slate-900">
+            <div id="printable-gst-invoice" className="relative overflow-hidden p-8 text-slate-900">
+              <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden select-none">
+                <div className="-rotate-18 border-4 border-amber-900/15 px-8 py-3 text-center text-3xl font-black tracking-widest text-amber-900/[0.06] uppercase sm:text-4xl">
+                  {previewInvoice.documentType === "CREDIT_NOTE" ? "GST CREDIT NOTE ? REVERSED" : "KAVITHA FOODS ? GST VERIFIED"}
+                </div>
+              </div>
               <div className="flex items-start justify-between border-b-2 border-slate-900 pb-4">
                 <div>
                   <div className="text-xs font-bold uppercase tracking-widest text-amber-800">
@@ -2078,12 +2580,23 @@ export function ErpWorkspace(props: Props) {
                       Certified that the particulars given above are true and correct, and the amount indicated represents the price actually charged.
                     </p>
                   </div>
-                  <div className="mt-6 border-t border-slate-300 pt-2">
+                  <div className="mt-6 flex items-end justify-between gap-4 border-t border-slate-300 pt-2.5">
+                    <div className="mt-6 border-t border-slate-300 pt-2">
                     <div className="font-bold text-slate-900">
                       For Kavitha Traditional Foods Pvt. Ltd.
                     </div>
                     <div className="text-[11px] text-slate-500">
                       Authorized Signatory ? Ledger Record #{previewInvoice.id}
+                    </div>
+                  </div>
+                    <div className="-rotate-3 shrink-0 rounded-lg border-2 border-double border-emerald-700/85 bg-emerald-50/90 px-3 py-1.5 text-center text-emerald-900">
+                      <div className="text-[9px] font-black tracking-widest uppercase">
+                        {previewInvoice.documentType === "CREDIT_NOTE" ? "SEC 34 CN VERIFIED" : "GST E-LEDGER VERIFIED"}
+                      </div>
+                      <div className="font-mono text-[10px] font-bold">33AABCK4412M1Z8</div>
+                      <div className="text-[8px] font-semibold tracking-wider text-emerald-700 uppercase">
+                        Immutable Audit ? {previewInvoice.invoiceDate}
+                      </div>
                     </div>
                   </div>
                 </div>

@@ -9,11 +9,15 @@ import {
 import { ErpWorkspace } from "@/components/ErpWorkspace";
 
 async function wakeDatabase() {
-  try {
-    await prisma.$queryRaw`SELECT 1`;
-  } catch {
-    await new Promise((r) => setTimeout(r, 1200));
-    await prisma.$queryRaw`SELECT 1`;
+  const delays = [1000, 1500, 2000, 3000, 4000];
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      return;
+    } catch (err) {
+      if (attempt === delays.length) throw err;
+      await new Promise((r) => setTimeout(r, delays[attempt]));
+    }
   }
 }
 
